@@ -2,25 +2,34 @@
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
-from pydantic import BaseModel, ConfigDict, field_validator
-from sqlalchemy import desc 
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+from sqlalchemy import desc
 from database import get_db
-from models import BarGold 
-from datetime import datetime
+from models import BarGold
+from datetime import datetime, timezone
 from typing import List, Optional
+from bar_stock_service import apply_lines, remove_bill_moves, items_for_bills
 
 # 1. กำหนด APIRouter โดยไม่มี Prefix
 router = APIRouter(
     tags=["Bar Gold Exchange"]
 )
 
-# --- Schemas (นำมาจากคำตอบก่อนหน้า) ---
+# --- Schemas ---
+
+class ExchangeLine(BaseModel):
+    size_id: int                       # แลกได้เฉพาะแท่งขนาดมาตรฐานจากสต๊อก (ไม่รับ "อื่นๆ")
+    qty: int = Field(gt=0, le=1000)
+
+    @property
+    def weight_gram(self):  # ให้ใช้กับ apply_lines ได้
+        return None
+
 
 # Pydantic Schema สำหรับการรับข้อมูลใหม่ (POST)
 class BarGoldExchangeCreate(BaseModel):
     customerName: str
-    weightBaht: float
-    weightGram: float
+    lines: List[ExchangeLine] = Field(min_length=1)
 
     @field_validator('customerName', mode='before')
     def split_name(cls, value):
@@ -32,8 +41,13 @@ class BarGoldExchangeCreate(BaseModel):
 class BarGoldExchangeUpdate(BaseModel):
     date: Optional[datetime] = None
     customerName: Optional[str] = None
-    weightBaht: Optional[float] = None
-    weightGram: Optional[float] = None
+    lines: Optional[List[ExchangeLine]] = None
+
+class ExchangeItem(BaseModel):
+    size_id: Optional[int] = None
+    label: str
+    qty: int
+    weight_gram: float
 
 # Pydantic Schema สำหรับการส่งข้อมูลประวัติกลับ (GET/Response)
 class BarGoldExchangeResponse(BaseModel):
@@ -43,51 +57,56 @@ class BarGoldExchangeResponse(BaseModel):
     lastname: str
     weightBaht: float
     weightGram: float
-    mode: str 
-    
+    mode: str
+    items: List[ExchangeItem] = []
+
     model_config = ConfigDict(from_attributes=True)
+
+
+def _with_items(db: Session, bills: List[BarGold]) -> List[dict]:
+    items = items_for_bills(db, [b.id for b in bills])
+    out = []
+    for b in bills:
+        out.append({
+            "id": b.id, "date": b.date, "firstname": b.firstname or "", "lastname": b.lastname or "",
+            "weightBaht": b.weightBaht or 0.0, "weightGram": b.weightGram or 0.0, "mode": b.mode,
+            "items": items.get(b.id, []),
+        })
+    return out
 
 # -------------------------------------------------------------------
 # A. Endpoint สำหรับบันทึกธุรกรรมใหม่ (POST /bar-gold-exchange)
 # -------------------------------------------------------------------
 @router.post("/bar-gold-exchange", response_model=BarGoldExchangeResponse)
 def create_bar_gold_exchange(data: BarGoldExchangeCreate, db: Session = Depends(get_db)):
-    """บันทึกธุรกรรมทองแท่งแลกเป็นทองรูปพรรณ (ลด Stock)"""
-    
-    if data.weightBaht < 5:
-        raise HTTPException(status_code=400, detail="น้ำหนักทองแท่งต้องไม่ต่ำกว่า 5 บาท")
-
+    """บันทึกธุรกรรมทองแท่งแลกเป็นทองรูปพรรณ (ตัดสต๊อกตามขนาดแท่ง)"""
     name_parts = data.customerName.split()
-    
+
     new_exchange = BarGold(
-        date=datetime.utcnow(),
+        date=datetime.now(timezone.utc),
         firstname=name_parts[0],
-        lastname=name_parts[1] if len(name_parts) > 1 else "",
-        weightBaht=data.weightBaht,
-        weightGram=data.weightGram,
+        lastname=" ".join(name_parts[1:]),
         remark="แลกเปลี่ยนเป็นทองรูปพรรณ",
-        mode="exchange_to_ornament" 
+        mode="exchange_to_ornament"
     )
-    
     db.add(new_exchange)
+    db.flush()
+    apply_lines(db, new_exchange, data.lines, allow_other=False)
     db.commit()
     db.refresh(new_exchange)
-    
-    return new_exchange
+    return _with_items(db, [new_exchange])[0]
 
 
 # -------------------------------------------------------------------
-# B. Endpoint สำหรับดึงประวัติ (GET /bar-gold-exchange-history) 👈 ตามที่คุณต้องการ
+# B. Endpoint สำหรับดึงประวัติ (GET /bar-gold-exchange-history)
 # -------------------------------------------------------------------
 @router.get("/bar-gold-exchange-history", response_model=List[BarGoldExchangeResponse])
 def get_exchange_history(db: Session = Depends(get_db)):
     """ดึงรายการธุรกรรมทองแท่งที่มี mode เป็น 'exchange_to_ornament' เท่านั้น"""
-    
     history = db.query(BarGold).filter(
         BarGold.mode == "exchange_to_ornament"
     ).order_by(desc(BarGold.date)).all()
-    
-    return history
+    return _with_items(db, history)
 
 
 # -------------------------------------------------------------------
@@ -95,32 +114,36 @@ def get_exchange_history(db: Session = Depends(get_db)):
 # -------------------------------------------------------------------
 @router.put("/bar-gold-exchange/update/{item_id}", response_model=BarGoldExchangeResponse)
 def update_exchange_item(
-    item_id: int, 
-    data: BarGoldExchangeUpdate, 
+    item_id: int,
+    data: BarGoldExchangeUpdate,
     db: Session = Depends(get_db)
 ):
     """อัปเดตข้อมูลรายการแลกเปลี่ยนทองแท่งตาม ID"""
-    db_item = db.query(BarGold).filter(BarGold.id == item_id).first()
-    
+    db_item = db.query(BarGold).filter(
+        BarGold.id == item_id, BarGold.mode == "exchange_to_ornament"
+    ).first()
     if db_item is None:
         raise HTTPException(status_code=404, detail=f"Item with ID {item_id} not found")
 
-    update_data = data.model_dump(exclude_unset=True)
-    
-    if 'customerName' in update_data and update_data['customerName'] is not None:
-        name_parts = update_data.pop('customerName').split()
+    if data.customerName:
+        name_parts = data.customerName.split()
         db_item.firstname = name_parts[0]
-        db_item.lastname = name_parts[1] if len(name_parts) > 1 else ""
-    
-    for key, value in update_data.items():
-        setattr(db_item, key, value)
-    
-    if db_item.mode != "exchange_to_ornament":
-        db_item.mode = "exchange_to_ornament"
+        db_item.lastname = " ".join(name_parts[1:])
+    if data.date is not None:
+        db_item.date = data.date
+
+    if data.lines is not None:
+        apply_lines(db, db_item, data.lines, allow_other=False)
+    elif data.date is not None:
+        # ย้ายวันที่ของรายการแท่งตามบิล
+        old = items_for_bills(db, [db_item.id]).get(db_item.id, [])
+        if old:
+            apply_lines(db, db_item, [ExchangeLine(size_id=i["size_id"], qty=i["qty"]) for i in old],
+                        allow_other=False)
 
     db.commit()
     db.refresh(db_item)
-    return db_item
+    return _with_items(db, [db_item])[0]
 
 
 # -------------------------------------------------------------------
@@ -128,13 +151,13 @@ def update_exchange_item(
 # -------------------------------------------------------------------
 @router.delete("/bar-gold-exchange/delete/{item_id}")
 def delete_exchange_item(item_id: int, db: Session = Depends(get_db)):
-    """ลบรายการแลกเปลี่ยนทองแท่งตาม ID"""
-    db_item = db.query(BarGold).filter(BarGold.id == item_id).first()
-    
+    """ลบรายการแลกเปลี่ยนทองแท่งตาม ID (คืนแท่งเข้าสต๊อก)"""
+    db_item = db.query(BarGold).filter(
+        BarGold.id == item_id, BarGold.mode == "exchange_to_ornament"
+    ).first()
     if db_item is None:
         raise HTTPException(status_code=404, detail=f"Item with ID {item_id} not found")
-        
+    remove_bill_moves(db, db_item)
     db.delete(db_item)
     db.commit()
-    
     return {"message": f"Bar Gold Exchange record with ID {item_id} deleted successfully"}

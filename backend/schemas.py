@@ -1,7 +1,7 @@
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import DateTime
 from datetime import datetime, timezone
-from typing import Literal, Optional
+from typing import List, Literal, Optional
 
 class PawnCreate(BaseModel):
     date: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
@@ -14,6 +14,19 @@ class PawnCreate(BaseModel):
     amount: float
     remark: str
 
+# 🪙 1 บรรทัดในบิลทองแท่ง
+class BarLineIn(BaseModel):
+    size_id: Optional[int] = None   # None = "อื่นๆ" (น้ำหนักไม่มาตรฐาน — ไม่นับสต๊อก)
+    qty: int = Field(1, gt=0, le=1000)
+    weight_gram: Optional[float] = Field(None, gt=0, le=10000)  # ใช้กับ "อื่นๆ": กรัมต่อแท่ง
+
+    @model_validator(mode="after")
+    def _other_needs_weight(self):
+        if self.size_id is None and not self.weight_gram:
+            raise ValueError("รายการ 'อื่นๆ' ต้องระบุน้ำหนัก (กรัม)")
+        return self
+
+
 class BarGoldCreate(BaseModel):
     date: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     firstname: str
@@ -21,11 +34,38 @@ class BarGoldCreate(BaseModel):
     idcard: Optional[str] = ""
     address: Optional[str] = ""
     phone: Optional[str] = ""
-    weightBaht: float
-    weightGram: float
     amount: float
     remark: Optional[str] = ""
     mode: Literal["buy", "sell"]
+    # ⚖️ น้ำหนักรวมคำนวณจาก lines ให้อัตโนมัติ (weightBaht / weightGram ที่ส่งมาจะถูกแทนที่)
+    lines: List[BarLineIn] = Field(min_length=1)
+    # 📦 ขายออกแบบลูกค้าจ่ายก่อน รับทองทีหลัง → บันทึกได้แม้สต๊อกไม่พอ
+    pending_pickup: bool = False
+    # 🔁 บิลซื้อเข้านี้คือลูกค้าขายคืนทองที่ยังไม่ได้รับ (id ของบิลรอรับทอง)
+    sold_back_from_id: Optional[int] = None
+
+
+class BarGoldUpdate(BaseModel):
+    date: Optional[datetime] = None
+    firstname: Optional[str] = None
+    lastname: Optional[str] = None
+    idcard: Optional[str] = None
+    address: Optional[str] = None
+    phone: Optional[str] = None
+    amount: Optional[float] = None
+    remark: Optional[str] = None
+    mode: Optional[Literal["buy", "sell"]] = None
+    lines: Optional[List[BarLineIn]] = None   # ไม่ส่ง = ไม่เปลี่ยนรายการแท่ง
+
+
+class BarStockCountLine(BaseModel):
+    size_id: int
+    qty: int = Field(ge=0, le=100000)   # จำนวนแท่งที่นับได้จริง
+
+
+class BarStockCount(BaseModel):
+    counts: List[BarStockCountLine] = Field(min_length=1)
+    note: Optional[str] = None
 
 class OrnamentGoldCreate(BaseModel):
     date: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
@@ -70,6 +110,14 @@ class AllGoldTransactionsCreate(BaseModel):
     diamondBuyIn: float = 0.0
     diamondSellOut: float = 0.0
     platedGold: float = 0.0
+    # 💵 ลิ้นชักเงินสด (บาท)
+    buyInAmount: float = 0.0
+    sellOutAmount: float = 0.0
+    exchangeAmount: float = 0.0
+    transferIn: float = 0.0
+    transferOut: float = 0.0
+    openingCash: Optional[float] = None   # เว้นว่างได้ถ้ายังไม่ได้ใส่
+    countedCash: Optional[float] = None   # เว้นว่างได้ถ้ายังไม่ได้นับ
 
 # 📌 เพิ่ม: AllGoldTransactionsResponse สำหรับข้อมูลที่ส่งกลับมาจาก API
 class AllGoldTransactionsResponse(AllGoldTransactionsCreate):

@@ -29,16 +29,59 @@ class BarGold(Base):
     idcard = Column(String)
     address = Column(String)
     phone = Column(String)
+    # ⚖️ น้ำหนักรวมของบิล — คำนวณจากรายการแท่ง (bar_stock_move) ให้อัตโนมัติ
     weightBaht = Column(Float)
     weightGram = Column(Float)
     amount = Column(Float)
     remark = Column(String)
-    mode = Column(String(50), nullable=False) 
+    mode = Column(String(50), nullable=False)  # "sell" = ร้านซื้อเข้า, "buy" = ร้านขายออก, "exchange_to_ornament" = แลกเป็นรูปพรรณ
+    # 📦 ลูกค้าจ่ายก่อน รับทองทีหลัง (เฉพาะบิลขายออก) — สต๊อกถูกตัดตั้งแต่วันจ่ายเงิน
+    #   None = บิลปกติ, "pending" = รอรับทอง, "delivered" = ส่งทองแล้ว, "sold_back" = ลูกค้าขายคืนก่อนรับ
+    pickup_status = Column(String(20), nullable=True, index=True)
+    pickup_closed_at = Column(DateTime, nullable=True)        # เวลาที่กดส่งทอง / ขายคืน
+    sold_back_bill_id = Column(Integer, nullable=True)        # บิลซื้อเข้าที่ใช้ปิดรายการ (กรณีขายคืน)
     @property
     def customerName(self):
         # รวมชื่อและนามสกุล โดยตัดช่องว่างออกถ้าไม่มีชื่อหรือนามสกุล
         full_name = f"{self.firstname or ''} {self.lastname or ''}".strip()
         return full_name
+
+# ======================================================================
+# 🪙 สต๊อกทองแท่งแยกตามขนาด
+# ======================================================================
+class BarSize(Base):
+    """ขนาดทองแท่งมาตรฐานที่ร้านนับสต๊อก (0.3g, 0.6g, 1g, ครึ่งสลึง ... 10 บาท)"""
+    __tablename__ = "bar_size"
+    id = Column(Integer, primary_key=True, index=True)
+    code = Column(String(20), unique=True, nullable=False)   # เช่น "b1", "s2", "g0_3"
+    label = Column(String, nullable=False)                   # เช่น "1 บาท"
+    weight_gram = Column(Float, nullable=False)              # น้ำหนักต่อแท่ง (กรัม)
+    weight_baht = Column(Float, nullable=False)              # น้ำหนักต่อแท่ง (บาท)
+    sort_order = Column(Integer, default=0)
+    active = Column(Boolean, default=True)
+    # False = แท่งเล็ก ยอดประมาณ → นับสต๊อกแต่ขายเกินได้ (แค่เตือน)
+    enforce_stock = Column(Boolean, default=True, nullable=False)
+
+
+class BarStockMove(Base):
+    """สมุดเคลื่อนไหวสต๊อก: 1 แถว = แท่งขนาดเดียวกัน เข้า (+) หรือ ออก (−)
+
+    - size_id = NULL  → "อื่นๆ" (น้ำหนักไม่มาตรฐาน) บันทึกไว้ในบิลแต่ ไม่นับสต๊อก
+    - ผูกกับบิลทองแท่ง (bar_gold_id) หรือการหยิบทองจากร้านส่ง (wholesaler_pickup_id)
+    - ไม่ผูกกับอะไรเลย → รายการนับสต๊อก (opening / adjust)
+    สต๊อกแต่ละขนาด = SUM(qty) ของ size นั้น
+    """
+    __tablename__ = "bar_stock_move"
+    id = Column(Integer, primary_key=True, index=True)
+    date = Column(DateTime, default=lambda: datetime.now(timezone.utc), index=True)
+    bar_gold_id = Column(Integer, ForeignKey("bar_gold.id"), nullable=True, index=True)
+    wholesaler_pickup_id = Column(Integer, ForeignKey("wholesaler_pickups.id"), nullable=True, index=True)  # แท่งที่เอาไปแลกกับร้านส่ง
+    size_id = Column(Integer, ForeignKey("bar_size.id"), nullable=True, index=True)
+    qty = Column(Integer, nullable=False)            # + เข้า / − ออก (จำนวนแท่ง)
+    weight_gram = Column(Float, nullable=False)      # น้ำหนักรวมของแถวนี้ (ค่าบวกเสมอ)
+    source = Column(String(20), nullable=False)      # buy_in | sell_out | exchange | wholesaler | opening | adjust
+    note = Column(String)
+
 
 class OrnamentGold(Base):
     __tablename__ = "ornament_gold"
@@ -69,6 +112,15 @@ class AllGoldTransaction(Base):
     diamondBuyIn = Column(Float, default=0.0)   # ✅ เปลี่ยนจาก diamond_buy_in เป็น diamondBuyIn
     diamondSellOut = Column(Float, default=0.0) # ✅ เปลี่ยนจาก diamond_sell_out เป็น diamondSellOut
     platedGold = Column(Float, default=0.0)     # ✅ เปลี่ยนจาก plated_gold เป็น platedGold
+
+    # 💵 ลิ้นชักเงินสด — หน่วยเป็นบาททั้งหมด
+    buyInAmount = Column(Float, default=0.0)     # เงินที่จ่ายซื้อทองรูปพรรณเข้า (รวมทั้งวัน)
+    sellOutAmount = Column(Float, default=0.0)   # เงินที่ได้จากขายทองรูปพรรณออก (รวมทั้งวัน)
+    exchangeAmount = Column(Float, default=0.0)  # เงินส่วนต่าง/ค่ากำเหน็จจากการเปลี่ยนทอง
+    transferIn = Column(Float, default=0.0)      # เงินเข้าที่เป็นเงินโอน/QR (ไม่ได้เข้าลิ้นชัก)
+    transferOut = Column(Float, default=0.0)     # เงินออกที่จ่ายด้วยการโอน (ไม่ได้ออกจากลิ้นชัก)
+    openingCash = Column(Float, nullable=True)   # เงินสดตั้งต้นในลิ้นชักตอนเปิดร้าน
+    countedCash = Column(Float, nullable=True)   # เงินสดที่นับได้จริงตอนปิดร้าน
 
 
 class Wholesaler(Base):

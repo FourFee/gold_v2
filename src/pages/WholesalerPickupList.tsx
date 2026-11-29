@@ -137,7 +137,7 @@ export default function WholesalerPickupList() {
     try {
       const res = await fetch(`${API_BASE}/wholesaler-pickup/delete/${pendingDeleteId}`, { method: "DELETE" });
       if (!res.ok) throw new Error();
-      notify("ลบเรียบร้อย", "success");
+      notify("ลบเรียบร้อย (แท่งที่ใช้แลกคืนเข้าสต๊อกแล้ว)", "success");
       await fetchAll();
     } catch {
       notify("ลบไม่สำเร็จ", "error");
@@ -417,6 +417,11 @@ export default function WholesalerPickupList() {
                     <Typography sx={{ fontFamily: MONO, fontSize: 13, color: G.textSub }}>
                       {item.bar_used_baht.toFixed(2)}
                     </Typography>
+                    {(item.bar_items || []).length > 0 && (
+                      <Typography sx={{ fontSize: 11, color: G.textMuted }}>
+                        {(item.bar_items || []).map(it => `${it.label} ×${it.qty}`).join(', ')}
+                      </Typography>
+                    )}
                   </TableCell>
                   <TableCell align="right">
                     <Typography sx={{ fontFamily: MONO, fontSize: 13, fontWeight: 600, color: G.success }}>

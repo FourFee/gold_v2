@@ -18,6 +18,8 @@ import HistoryIcon              from "@mui/icons-material/History";
 import LocalShippingOutlinedIcon from "@mui/icons-material/LocalShippingOutlined";
 import StorefrontOutlinedIcon   from "@mui/icons-material/StorefrontOutlined";
 import FactCheckOutlinedIcon    from "@mui/icons-material/FactCheckOutlined";
+import Inventory2OutlinedIcon   from "@mui/icons-material/Inventory2Outlined";
+import PendingActionsOutlinedIcon from "@mui/icons-material/PendingActionsOutlined";
 import { ColorModeContext } from "../layout/ThemeContext";
 import { makeG } from "../utils/dashboardTokens";
 import GlobalSearch from "../components/GlobalSearch";
@@ -41,6 +43,8 @@ const NAV = [
       { label: 'ธุรกรรมทองทั้งหมด', path: '/all-transactions-create', Icon: ReceiptLongOutlinedIcon },
       { label: 'จำนำทอง',           path: '/pawn',                    Icon: HandshakeOutlinedIcon   },
       { label: 'แลกเปลี่ยนทองแท่ง', path: '/bar-gold-exchange',       Icon: SwapHorizOutlinedIcon   },
+      { label: 'สต๊อกทองแท่ง',      path: '/bar-stock',               Icon: Inventory2OutlinedIcon  },
+      { label: 'ค้างส่งทองลูกค้า',   path: '/bar-pending',             Icon: PendingActionsOutlinedIcon },
       { label: 'หยิบทองจากร้านส่ง', path: '/wholesaler-pickup',       Icon: LocalShippingOutlinedIcon },
     ],
   },

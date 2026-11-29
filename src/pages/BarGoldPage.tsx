@@ -1,12 +1,13 @@
 import { useState, useEffect } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import dayjs from "dayjs";
 import { LocalizationProvider } from "@mui/x-date-pickers/LocalizationProvider";
 import { DatePicker } from "@mui/x-date-pickers/DatePicker";
 import { AdapterDayjs } from "@mui/x-date-pickers/AdapterDayjs";
 import { Box, TextField, Typography, Paper, Button, Stack, Grid, alpha } from "@mui/material";
 import { useTheme } from "@mui/material/styles";
-import { API_BASE, GOLD_BAHT_TO_GRAM_BAR } from "../config";
+import { API_BASE } from "../config";
+import BarLinesEditor, { emptySelection, selectionFromItems, selectionItemsText, selectionTotals, toApiLines, useBarSizes, type BarSelection } from "../components/BarLinesEditor";
 import { Snackbar, Alert } from "@mui/material";
 import { useNotify } from "../hooks/useNotify";
 import { usePersistedForm } from "../hooks/usePersistedForm";
@@ -51,6 +52,16 @@ export default function BarGoldPage() {
   const [previewing, setPreviewing] = useState(false);
   // ติ๊กไว้ = หลังบันทึกเปิดหน้าต่างรายงานธุรกรรมน่าสงสัย (ปปง.1-05-10) ในหน้ารายการ
   const [suspicious, setSuspicious] = useState(false);
+  // 🪙 รายการแท่ง (ขนาด × จำนวน) — น้ำหนักรวมคำนวณจากตรงนี้
+  const [selection, setSelection] = useState<BarSelection>(emptySelection());
+  const { sizes, stock, hasOpening, error: sizesError } = useBarSizes();
+  // 📦 ลูกค้าจ่ายก่อน รับทองทีหลัง (เฉพาะขายออก)
+  const [pendingPickup, setPendingPickup] = useState(false);
+  // 🔁 ลูกค้าขายคืนทองที่ยังไม่ได้รับ (เปิดจากหน้า ค้างส่งทอง ?sellback=<id>)
+  const [searchParams] = useSearchParams();
+  const [soldBackFrom, setSoldBackFrom] = useState<number | null>(null);
+  const totals = selectionTotals(selection, sizes);
+  const weightBahtNum = totals.baht;
 
   // ธุรกรรมตั้งแต่ 2 ล้านขึ้นไป (ทั้งขายออกและซื้อเข้า) ต้องเลือกว่าส่ง ปปง. หรือไม่
   const amountNum = parseFloat(form.amount);
@@ -58,21 +69,35 @@ export default function BarGoldPage() {
 
   useEffect(() => { setForm(prev => ({ ...prev, date: "" })); }, []);
 
+  useEffect(() => {
+    const id = Number(searchParams.get("sellback"));
+    if (!id) return;
+    fetch(`${API_BASE}/bar-gold/get/${id}`)
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error("ไม่พบบิลรอรับทอง"))))
+      .then((b) => {
+        if (b.pickup_status !== "pending") throw new Error("บิลนี้ปิดไปแล้ว");
+        setForm(prev => ({ ...prev, firstname: b.firstname || "", lastname: b.lastname || "", idcard: b.idcard || "",
+          address: b.address || "", phone: b.phone || "", amount: "", remark: `ขายคืนจากบิลรอรับทอง #${b.id}` }));
+        setMode("sell");
+        setPendingPickup(false);
+        setSelection(selectionFromItems(b.items || []));
+        setSoldBackFrom(b.id);
+      })
+      .catch((e) => notify((e as Error).message, "error"));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams]);
+
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const { name, value } = e.target;
-    setForm(prev => ({
-      ...prev,
-      [name]: value,
-      weightGram: name === "weightBaht" ? (parseFloat(value) * GOLD_BAHT_TO_GRAM_BAR).toFixed(2) : prev.weightGram,
-    }));
+    setForm(prev => ({ ...prev, [name]: value }));
   };
 
   const validate = () => {
-    const wb = parseFloat(form.weightBaht);
+    const wb = weightBahtNum;
     const a  = parseFloat(form.amount);
     if (!form.firstname) { notify("กรุณากรอกชื่อ", "error"); return null; }
-    if (isNaN(wb) || wb <= 0) { notify("น้ำหนักต้องมากกว่า 0", "error"); return null; }
+    if (toApiLines(selection).length === 0 || !(wb > 0)) { notify("กรุณาเลือกขนาดแท่งอย่างน้อย 1 แท่ง", "error"); return null; }
     if (isNaN(a)  || a  <= 0) { notify("จำนวนเงินต้องมากกว่า 0", "error"); return null; }
     if (overThreshold) {
       const err = validateAml(aml, form.idcard);
@@ -91,7 +116,7 @@ export default function BarGoldPage() {
 
   const makeAmlInput = (date: Date) => buildAmlInput({
     mode, date, goods: "ทองคำแท่ง", customer: form,
-    weight: parseFloat(form.weightBaht) || 0, weightUnit: "baht",
+    weight: weightBahtNum, weightUnit: "baht",
     amount: parseFloat(form.amount) || 0, extra: aml,
   });
 
@@ -103,14 +128,15 @@ export default function BarGoldPage() {
     finally { setPreviewing(false); }
   };
 
-  const saveToServer = async (wb: number, a: number): Promise<{ id: number; aml: AmlRecord | null }> => {
-    const wg = parseFloat(form.weightGram);
+  const saveToServer = async (_wb: number, a: number): Promise<{ id: number; aml: AmlRecord | null }> => {
     const date = txDate();
+    const { weightBaht: _b, weightGram: _g, ...customer } = form;
     const payload = {
-      ...form,
+      ...customer,
       mode,
-      weightBaht: wb,
-      weightGram: isNaN(wg) ? wb * 15.244 : wg,
+      lines: toApiLines(selection),   // ⚖️ backend คำนวณน้ำหนักรวม + ตัดสต๊อกตามขนาด
+      pending_pickup: mode === "buy" && pendingPickup,
+      sold_back_from_id: mode === "sell" ? soldBackFrom : null,
       amount: a,
       date: date.toISOString(),
       aml: overThreshold ? amlPayload(aml, makeAmlInput(date.toDate())) : null,
@@ -133,11 +159,20 @@ export default function BarGoldPage() {
     setSaving(true);
     try {
       const saved = await saveToServer(v.wb, v.a);
+      const isPending = mode === "buy" && pendingPickup;
       if (withReceipt) {
-        print({ type: "bar", firstname: form.firstname, lastname: form.lastname, idcard: form.idcard, phone: form.phone, address: form.address, weight: parseFloat(form.weightBaht) || 0, amount: v.a, goldType: mode === "buy" ? "ขายออก (ร้านขายให้ลูกค้า)" : "ซื้อเข้า (ลูกค้าขายให้ร้าน)", remark: form.remark });
+        const base = { firstname: form.firstname, lastname: form.lastname, idcard: form.idcard, phone: form.phone, address: form.address,
+          weight: weightBahtNum, amount: v.a, remark: form.remark, receiptNo: String(saved.id), items: selectionItemsText(selection, sizes) };
+        if (isPending) {
+          // 📦 ยังไม่มีทอง: ใบต้นขั้วรับทอง 2 ฉบับ (ใบจริงออกตอนลูกค้ามารับ)
+          print({ ...base, type: "bar_stub", goldType: "ขายออก (รอรับทอง)", copies: ["ฉบับร้าน", "ฉบับลูกค้า"] });
+        } else {
+          print({ ...base, type: "bar", goldType: mode === "buy" ? "ขายออก (ร้านขายให้ลูกค้า)" : "ซื้อเข้า (ลูกค้าขายให้ร้าน)" });
+        }
       }
       const strPrefill = aml;
-      clearForm(); setDateEdited(false); setAml(AML_EXTRA_INITIAL); setSuspicious(false);
+      clearForm(); setDateEdited(false); setAml(AML_EXTRA_INITIAL); setSuspicious(false); setSelection(emptySelection());
+      setPendingPickup(false); setSoldBackFrom(null);
       if (saved.aml?.status === "report") {
         try { await openAmlRecordPdf(saved.aml); }
         catch (err) {
@@ -147,6 +182,7 @@ export default function BarGoldPage() {
       }
       notify("บันทึกเรียบร้อย", "success");
       if (suspicious) navigate(`/bar-list?str=${saved.id}`, { state: { strPrefill } });
+      else if (isPending || soldBackFrom) navigate("/bar-pending");
       else navigate("/bar-list");
     } catch (err) { notify((err as Error).message, "error"); }
     finally { setSaving(false); }
@@ -165,7 +201,7 @@ export default function BarGoldPage() {
     } catch { notify("ดึงข้อมูลบัตรล้มเหลว", "error"); }
   };
 
-  const handleClear = () => { clearForm(); setDateEdited(false); setAml(AML_EXTRA_INITIAL); };
+  const handleClear = () => { clearForm(); setDateEdited(false); setAml(AML_EXTRA_INITIAL); setSelection(emptySelection()); setPendingPickup(false); setSoldBackFrom(null); };
 
   const inputSx = {
     '& .MuiOutlinedInput-root': {
@@ -276,12 +312,43 @@ export default function BarGoldPage() {
               <Box sx={{ flex: 1, height: '1px', bgcolor: G.border }} />
             </Box>
           </Grid>
-          <Grid item xs={12} sm={6}>
-            <TextField fullWidth label="น้ำหนักทอง (บาทน้ำหนัก)" name="weightBaht" value={form.weightBaht}
-              onChange={handleChange} type="number" inputProps={{ min: 0 }} sx={inputSx} />
+          <Grid item xs={12}>
+            {sizesError && <Alert severity="error" sx={{ mb: 1.5 }}>{sizesError}</Alert>}
+            {mode === "buy" && !hasOpening && (
+              <Alert severity="info" sx={{ mb: 1.5 }}>
+                ยังไม่ได้นับสต๊อกยกมา — ระบบยังไม่บล็อกการขายเกินสต๊อก (นับได้ที่เมนู 📦 สต๊อกทองแท่ง)
+              </Alert>
+            )}
+            {soldBackFrom && (
+              <Alert severity="info" sx={{ mb: 1.5 }}
+                action={<Button size="small" onClick={handleClear}>ยกเลิก</Button>}>
+                🔁 ลูกค้าขายคืนทองจากบิลรอรับทอง #{soldBackFrom} — ใส่ราคาวันนี้ แล้วเก็บใบต้นขั้วฉบับลูกค้าคืน
+              </Alert>
+            )}
+            <BarLinesEditor sizes={sizes} value={selection} onChange={setSelection}
+              allowOther stock={stock} warnOverStock={mode === "buy" && hasOpening && !pendingPickup} />
+            {mode === "buy" && (
+              <Box sx={{ mt: 1.5, p: 1.25, borderRadius: '10px', border: `1px solid ${pendingPickup ? G.warning : G.border}`,
+                bgcolor: pendingPickup ? alpha(G.warning, 0.08) : 'transparent' }}>
+                <FormControlLabel
+                  control={<Checkbox checked={pendingPickup} onChange={(e) => setPendingPickup(e.target.checked)} />}
+                  label={<Typography fontWeight={600}>📦 ลูกค้าจ่ายเงินก่อน รอรับทอง</Typography>} />
+                {pendingPickup && (
+                  <Typography sx={{ fontSize: 12.5, color: G.textSub, ml: 4 }}>
+                    บันทึกได้แม้สต๊อกไม่พอ · "บันทึก + พิมพ์" จะพิมพ์ใบต้นขั้วรับทอง 2 ใบ (ร้าน/ลูกค้า) ·
+                    ใบจริงออกตอนลูกค้ามารับที่เมนู "ค้างส่งทอง"
+                  </Typography>
+                )}
+              </Box>
+            )}
           </Grid>
           <Grid item xs={12} sm={6}>
-            <TextField fullWidth label="น้ำหนัก (กรัม) — คำนวณอัตโนมัติ" value={form.weightGram}
+            <TextField fullWidth label="น้ำหนักรวม (บาทน้ำหนัก) — คำนวณอัตโนมัติ" value={weightBahtNum ? weightBahtNum.toFixed(4) : ""}
+              disabled sx={inputSx}
+              InputProps={{ sx: { fontFamily: MONO, bgcolor: alpha(G.accent, 0.04) } }} />
+          </Grid>
+          <Grid item xs={12} sm={6}>
+            <TextField fullWidth label="น้ำหนักรวม (กรัม) — คำนวณอัตโนมัติ" value={totals.gram ? totals.gram.toFixed(3) : ""}
               disabled sx={inputSx}
               InputProps={{ sx: { fontFamily: MONO, bgcolor: alpha(G.accent, 0.04) } }} />
           </Grid>
@@ -316,7 +383,7 @@ export default function BarGoldPage() {
                 {saving ? "กำลังบันทึก..." : "บันทึก"}
               </Button>
               <Button startIcon={<PrintIcon />} variant="outlined"
-                onClick={() => print({ type: "bar", firstname: form.firstname, lastname: form.lastname, idcard: form.idcard, phone: form.phone, address: form.address, weight: parseFloat(form.weightBaht) || 0, amount: parseFloat(form.amount) || 0, goldType: mode === "buy" ? "ขายออก" : "ซื้อเข้า", remark: form.remark })}
+                onClick={() => print({ type: "bar", firstname: form.firstname, lastname: form.lastname, idcard: form.idcard, phone: form.phone, address: form.address, weight: weightBahtNum, amount: parseFloat(form.amount) || 0, goldType: mode === "buy" ? "ขายออก" : "ซื้อเข้า", remark: form.remark })}
                 sx={{ borderRadius: '10px', borderColor: G.border, color: G.textSub, minHeight: 44,
                   '&:hover': { borderColor: G.accent, color: G.accent } }}>
                 พิมพ์ใบเสร็จ

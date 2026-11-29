@@ -16,6 +16,7 @@ import { API_BASE } from '../config';
 import { useNotify } from '../hooks/useNotify';
 import { makeG } from '../utils/dashboardTokens';
 import { dateHaystack, buildSearchFilter } from '../utils/listFilter';
+import BarLinesEditor, { selectionFromItems, selectionTotals, toApiLines, useBarSizes, type BarItem, type BarSelection } from '../components/BarLinesEditor';
 
 dayjs.extend(utc);
 
@@ -29,6 +30,7 @@ interface ExchangeData {
   lastname: string;
   weightBaht: number;
   weightGram: number;
+  items: BarItem[];   // แท่งที่แลก — [] = บิลเก่าก่อนแยกขนาด
 }
 
 export default function BarGoldExchangeHistory() {
@@ -43,6 +45,11 @@ export default function BarGoldExchangeHistory() {
   const [deleting, setDeleting]       = useState<number | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [pendingDeleteId, setPendingDeleteId] = useState<number | null>(null);
+  // 🪙 แก้รายการแท่ง (null = ไม่เปลี่ยน)
+  const { sizes, stock, hasOpening, reload: reloadStock } = useBarSizes();
+  const [editLines, setEditLines] = useState<BarSelection | null>(null);
+  const [linesOpen, setLinesOpen] = useState(false);
+  const [draftLines, setDraftLines] = useState<BarSelection>({ counts: {}, others: [] });
 
   // ── Search & Pagination ──────────────────────────────────────────
   const [search, setSearch]           = useState('');
@@ -78,6 +85,7 @@ export default function BarGoldExchangeHistory() {
         `${item.firstname} ${item.lastname}`,
         String(item.weightBaht),
         String(item.weightGram),
+        (item.items || []).map(it => it.label).join(' '),
       ].filter(Boolean).join(' '))
     );
   }, [history, search]);
@@ -93,6 +101,7 @@ export default function BarGoldExchangeHistory() {
   // ── Edit ─────────────────────────────────────────────────────────
   const startEdit = (row: ExchangeData) => {
     setEditId(row.id);
+    setEditLines(null);
     // อ่าน UTC จาก DB แล้วแปลงเป็น local เพื่อแสดงใน input
     setForm({ ...row, date: row.date ? dayjs.utc(row.date).local().format('YYYY-MM-DDTHH:mm') : '' });
   };
@@ -105,12 +114,16 @@ export default function BarGoldExchangeHistory() {
 
   const saveEdit = async () => {
     if (!editId) return;
+    const first = (form.firstname || '').trim(), last = (form.lastname || '').trim();
+    if (!first || !last) { notify('กรุณากรอกทั้งชื่อและนามสกุล', 'error'); return; }
+    const lines = editLines ? toApiLines(editLines).filter(l => l.size_id !== null) : undefined;
+    if (lines && lines.length === 0) { notify('ต้องมีรายการแท่งอย่างน้อย 1 รายการ', 'error'); return; }
     const payload = {
-      ...form,
+      // ✅ backend รับชื่อเป็น customerName (เดิมส่ง firstname/lastname ทำให้แก้ชื่อไม่ติด)
+      customerName: `${first} ${last}`,
       date: form.date ? dayjs(form.date as string).toISOString()
                       : history.find(h => h.id === editId)?.date || new Date().toISOString(),
-      weightBaht: form.weightBaht || 0,
-      weightGram: form.weightGram || 0,
+      lines,
     };
     try {
       const res = await fetch(`${API_ENDPOINT}/update/${editId}`, {
@@ -118,13 +131,18 @@ export default function BarGoldExchangeHistory() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
-      if (!res.ok) throw new Error();
+      if (!res.ok) {
+        const j = await res.json().catch(() => null);
+        throw new Error(typeof j?.detail === 'string' ? j.detail : 'ไม่สามารถอัปเดตข้อมูลได้');
+      }
       notify('บันทึกข้อมูลสำเร็จ', 'success');
       setEditId(null);
+      setEditLines(null);
       setForm({});
       fetchHistory();
-    } catch {
-      notify('ไม่สามารถอัปเดตข้อมูลได้', 'error');
+      reloadStock();
+    } catch (e) {
+      notify((e as Error).message || 'ไม่สามารถอัปเดตข้อมูลได้', 'error');
     }
   };
 
@@ -136,13 +154,28 @@ export default function BarGoldExchangeHistory() {
     setDeleting(pendingDeleteId);
     setConfirmOpen(false);
     try {
-      await fetch(`${API_ENDPOINT}/delete/${pendingDeleteId}`, { method: 'DELETE' });
+      const res = await fetch(`${API_ENDPOINT}/delete/${pendingDeleteId}`, { method: 'DELETE' });
+      if (!res.ok) {
+        const j = await res.json().catch(() => null);
+        throw new Error(typeof j?.detail === 'string' ? j.detail : 'ลบไม่สำเร็จ');
+      }
       await fetchHistory();
+      reloadStock();
+    } catch (e) {
+      notify((e as Error).message, 'error');
     } finally {
       setDeleting(null);
       setPendingDeleteId(null);
     }
   };
+
+  // 🪙 แท่งที่รายการที่กำลังแก้ถืออยู่ (คืนก่อนเทียบสต๊อก)
+  const editingRow = history.find(h => h.id === editId);
+  const heldByEditing: Record<number, number> = {};
+  (editingRow?.items || []).forEach(it => {
+    if (it.size_id != null) heldByEditing[it.size_id] = (heldByEditing[it.size_id] || 0) + it.qty;
+  });
+  const editTotals = editLines ? selectionTotals(editLines, sizes) : null;
 
   // ── Styles ───────────────────────────────────────────────────────
   const paperSx = {
@@ -333,24 +366,29 @@ export default function BarGoldExchangeHistory() {
 
                     {/* น้ำหนัก (บาท) */}
                     <TableCell align="right">
-                      {isEditing ? (
-                        <TextField name="weightBaht" type="number" value={form.weightBaht ?? ''} onChange={handleChange} size="small" sx={{ width: 100 }} />
-                      ) : (
-                        <Typography sx={{ fontFamily: MONO, fontSize: 13, fontWeight: 600, color: G.danger }}>
-                          -{row.weightBaht.toFixed(2)}
+                      <Typography sx={{ fontFamily: MONO, fontSize: 13, fontWeight: 600, color: G.danger }}>
+                        -{(isEditing && editTotals ? editTotals.baht : row.weightBaht).toFixed(isEditing && editTotals ? 4 : 2)}
+                      </Typography>
+                      {isEditing && editLines ? (
+                        <Typography sx={{ fontSize: 11, color: G.accent }}>แก้แล้ว {toApiLines(editLines).length} รายการ</Typography>
+                      ) : (row.items || []).length > 0 ? (
+                        <Typography sx={{ fontSize: 11, color: G.textMuted }}>
+                          {row.items.map(it => `${it.label} ×${it.qty}`).join(', ')}
                         </Typography>
+                      ) : null}
+                      {isEditing && (
+                        <Button size="small" sx={{ fontSize: 11, p: 0, minWidth: 0, color: G.accent }}
+                          onClick={() => { setDraftLines(editLines ?? selectionFromItems(row.items || [])); setLinesOpen(true); }}>
+                          แก้รายการแท่ง
+                        </Button>
                       )}
                     </TableCell>
 
                     {/* น้ำหนัก (กรัม) */}
                     <TableCell align="right">
-                      {isEditing ? (
-                        <TextField name="weightGram" type="number" value={form.weightGram ?? ''} onChange={handleChange} size="small" sx={{ width: 100 }} />
-                      ) : (
-                        <Typography sx={{ fontFamily: MONO, fontSize: 13, color: G.textSub }}>
-                          -{row.weightGram.toFixed(3)}
-                        </Typography>
-                      )}
+                      <Typography sx={{ fontFamily: MONO, fontSize: 13, color: G.textSub }}>
+                        -{(isEditing && editTotals ? editTotals.gram : row.weightGram).toFixed(3)}
+                      </Typography>
                     </TableCell>
 
                     {/* จัดการ */}
@@ -432,6 +470,25 @@ export default function BarGoldExchangeHistory() {
         anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}>
         <Alert severity={snackbar.severity} onClose={handleClose}>{snackbar.message}</Alert>
       </Snackbar>
+
+      {/* 🪙 แก้รายการแท่งที่แลก */}
+      <Dialog open={linesOpen} onClose={() => setLinesOpen(false)} maxWidth="md" fullWidth
+        PaperProps={{ sx: { borderRadius: 3, bgcolor: G.paper, border: `1px solid ${G.border}` } }}>
+        <DialogTitle sx={{ color: G.text, fontWeight: 600 }}>แก้รายการแท่งที่แลก</DialogTitle>
+        <DialogContent dividers>
+          <BarLinesEditor sizes={sizes} value={draftLines} onChange={setDraftLines} allowOther={false}
+            stock={stock} warnOverStock={hasOpening} heldByThisBill={heldByEditing} />
+        </DialogContent>
+        <DialogActions sx={{ px: 3, pb: 2, gap: 1 }}>
+          <Button onClick={() => setLinesOpen(false)}
+            sx={{ color: G.textSub, border: `1px solid ${G.border}`, borderRadius: '8px' }}>ยกเลิก</Button>
+          <Button disabled={toApiLines(draftLines).length === 0}
+            onClick={() => { setEditLines(draftLines); setLinesOpen(false); }}
+            sx={{ bgcolor: G.accent, color: '#fff', borderRadius: '8px', '&:hover': { bgcolor: alpha(G.accent, 0.85) } }}>
+            ใช้รายการนี้
+          </Button>
+        </DialogActions>
+      </Dialog>
 
       {/* ── Confirm Delete Dialog ── */}
       <Dialog open={confirmOpen} PaperProps={{ sx: { borderRadius: 3, bgcolor: G.paper, border: `1px solid ${G.border}` } }}>

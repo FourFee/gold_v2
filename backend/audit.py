@@ -23,6 +23,7 @@ from models import (
     Wholesaler,
     AmlReport,
     AmlStrReport,
+    BarStockMove,
 )
 
 # Entity ที่จะ track — map class → ชื่อ entity ใน log
@@ -35,6 +36,7 @@ TRACKED = {
     Wholesaler:           "wholesaler",
     AmlReport:            "aml_report",
     AmlStrReport:         "aml_str_report",
+    BarStockMove:         "bar_stock_move",   # 📦 ทุกการเข้า/ออก/นับสต๊อกทองแท่ง
 }
 
 

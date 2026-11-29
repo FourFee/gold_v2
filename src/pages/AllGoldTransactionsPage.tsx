@@ -31,11 +31,32 @@ const FIELDS: { name: string; label: string; unit: string }[] = [
   { name: "platedGold",    label: "ทองชุบ",        unit: "กรัม" },
 ];
 
+// 💵 ลิ้นชักเงินสด (บาท)
+const CASH_SECTIONS: { title: string; fields: { name: string; label: string; help?: string }[] }[] = [
+  { title: "ทองรูปพรรณ: จำนวนเงิน (บาท) — รวมเงินสดและเงินโอน", fields: [
+    { name: "buyInAmount",    label: "ซื้อเข้า (บาท)",     help: "เงินที่ร้านจ่ายรับซื้อทองทั้งวัน" },
+    { name: "sellOutAmount",  label: "ขายออก (บาท)",      help: "เงินที่ร้านได้จากขายทองทั้งวัน" },
+    { name: "exchangeAmount", label: "เปลี่ยนทอง (บาท)",  help: "เงินส่วนต่าง/ค่ากำเหน็จที่ได้รับ" },
+  ]},
+  { title: "เงินโอน / QR (บาท) — ยอดที่ไม่ได้ผ่านลิ้นชัก", fields: [
+    { name: "transferIn",  label: "รับโอนรวม (บาท)",  help: "เงินที่ลูกค้าโอนเข้าบัญชีร้านทั้งวัน" },
+    { name: "transferOut", label: "จ่ายโอนรวม (บาท)", help: "เงินที่ร้านโอนจ่ายลูกค้า/ค่าใช้จ่ายทั้งวัน" },
+  ]},
+  { title: "ลิ้นชักเงินสด (บาท)", fields: [
+    { name: "openingCash", label: "เงินตั้งต้นตอนเปิดร้าน", help: "เว้นว่างได้ถ้ายังไม่ได้ใส่" },
+    { name: "countedCash", label: "นับเงินจริงตอนปิดร้าน",  help: "เว้นว่างได้ถ้ายังไม่ได้นับ" },
+  ]},
+];
+
 const TRANS_INITIAL = {
   date: "", redeem: "", interest: "", pawn: "", buyIn: "",
   exchange: "", sellOut: "", expenses: "0", diamondBuyIn: "0",
   diamondSellOut: "0", platedGold: "0",
+  buyInAmount: "", sellOutAmount: "", exchangeAmount: "", transferIn: "", transferOut: "",
+  openingCash: "", countedCash: "",
 };
+
+const numOrNull = (v: string) => (v.trim() === "" ? null : parseFloat(v));
 
 export default function AllGoldTransactionsPage() {
   const theme = useTheme();
@@ -68,6 +89,13 @@ export default function AllGoldTransactionsPage() {
           diamondBuyIn:  String(data.diamondBuyIn  ?? 0),
           diamondSellOut:String(data.diamondSellOut ?? 0),
           platedGold:    String(data.platedGold    ?? 0),
+          buyInAmount:   String(data.buyInAmount   || ""),
+          sellOutAmount: String(data.sellOutAmount || ""),
+          exchangeAmount:String(data.exchangeAmount|| ""),
+          transferIn:    String(data.transferIn    || ""),
+          transferOut:   String(data.transferOut   || ""),
+          openingCash:   data.openingCash == null ? "" : String(data.openingCash),   // 0 กับ "ไม่ได้กรอก" ต่างกัน
+          countedCash:   data.countedCash == null ? "" : String(data.countedCash),
         });
       })
       .catch(() => notify("ไม่สามารถโหลดข้อมูลได้", "error"));
@@ -104,6 +132,13 @@ export default function AllGoldTransactionsPage() {
       diamondBuyIn:   parseFloat(form.diamondBuyIn  || "0"),
       diamondSellOut: parseFloat(form.diamondSellOut|| "0"),
       platedGold:     parseFloat(form.platedGold    || "0"),
+      buyInAmount:    parseFloat(form.buyInAmount   || "0"),
+      sellOutAmount:  parseFloat(form.sellOutAmount || "0"),
+      exchangeAmount: parseFloat(form.exchangeAmount|| "0"),
+      transferIn:     parseFloat(form.transferIn    || "0"),
+      transferOut:    parseFloat(form.transferOut   || "0"),
+      openingCash:    numOrNull(form.openingCash || ""),
+      countedCash:    numOrNull(form.countedCash || ""),
     };
     try {
       const url = editId
@@ -183,6 +218,31 @@ export default function AllGoldTransactionsPage() {
                 {totalBuyInExchange} <Typography component="span" sx={{ fontSize: 13, color: G.textMuted }}>กรัม</Typography>
               </Typography>
             </Box>
+          </Grid>
+
+          {CASH_SECTIONS.map(sec => (
+            <React.Fragment key={sec.title}>
+              <Grid item xs={12}>
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, mt: 1 }}>
+                  <Typography sx={{ fontSize: 11, fontWeight: 700, color: G.textFaint, textTransform: 'uppercase', letterSpacing: '.1em', fontFamily: MONO, flexShrink: 0 }}>
+                    {sec.title}
+                  </Typography>
+                  <Box sx={{ flex: 1, height: '1px', bgcolor: G.border }} />
+                </Box>
+              </Grid>
+              {sec.fields.map(f => (
+                <Grid item xs={12} sm={6} key={f.name}>
+                  <TextField fullWidth label={f.label} name={f.name} helperText={f.help}
+                    value={(form as any)[f.name] ?? ""} onChange={handleChange}
+                    type="number" inputProps={{ min: 0 }} sx={inputSx} />
+                </Grid>
+              ))}
+            </React.Fragment>
+          ))}
+          <Grid item xs={12}>
+            <Typography sx={{ fontSize: 12, color: G.textMuted }}>
+              * ยอดซื้อ/ขายทองแท่งดึงจากหน้า "ซื้อขายทองแท่ง" ให้อัตโนมัติ ไม่ต้องกรอกที่นี่
+            </Typography>
           </Grid>
 
           <Grid item xs={12}>

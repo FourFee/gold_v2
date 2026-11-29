@@ -28,6 +28,7 @@ import { makeG } from "../utils/dashboardTokens";
 import { fmt, fmtD } from "../utils/numberFormat";
 import { SummaryData, CalcResult, ChartEntry } from "../types";
 import TransactionChart from "../components/dashboard/TransactionChart";
+import CashDrawerCard from "../components/CashDrawerCard";
 import DetailCards from "../components/dashboard/DetailCards";
 
 dayjs.extend(localizedFormat);
@@ -82,7 +83,7 @@ export default function Dashboard() {
   const [pickerAnchor, setPickerAnchor]   = useState<HTMLElement | null>(null);
   const [summary, setSummary]             = useState<SummaryData | null>(null);
   const [graphData, setGraphData]         = useState<GraphData[]>([]);
-  const [barGoldStock, setBarGoldStock]   = useState<{ remaining_baht: number; remaining_grams: number } | null>(null);
+  const [barGoldStock, setBarGoldStock]   = useState<{ remaining_baht: number; remaining_grams: number; has_opening?: boolean; by_size?: { size_id: number; label: string; qty: number }[]; pending_pickup?: { bills: number; pieces: number; total_baht: number } } | null>(null);
   const [chartView, setChartView]         = useState<ChartView>("area");
 
   const periodLabel = useMemo(() => {
@@ -452,6 +453,22 @@ export default function Dashboard() {
                   <Typography sx={{ color: G.textMuted, fontSize: 12 }}>
                     ≈ {fmtD(barGoldStock?.remaining_grams || 0)} ก · เข้า <Box component="span" sx={{ color: G.success, fontFamily: MONO }}>+{fmtD((summary?.bar_buy||0)/GOLD_BAHT_TO_GRAM_BAR)}</Box> · ออก <Box component="span" sx={{ color: G.danger, fontFamily: MONO }}>−{fmtD((summary?.bar_sell||0)/GOLD_BAHT_TO_GRAM_BAR)}</Box>
                   </Typography>
+                  {/* 🪙 แยกตามขนาด — กดเพื่อดู/นับสต๊อก */}
+                  {barGoldStock?.by_size && (
+                    <Typography onClick={() => navigate('/bar-stock')}
+                      sx={{ color: G.textMuted, fontSize: 11.5, mt: 0.75, cursor: 'pointer', '&:hover': { color: G.accent } }}>
+                      {barGoldStock.has_opening === false && <Box component="span" sx={{ color: G.warning }}>ยังไม่ได้นับยอดยกมา · </Box>}
+                      {barGoldStock.by_size.filter(r => r.qty !== 0).map(r => `${r.label} ${r.qty}`).join(' · ') || 'ไม่มีแท่งในสต๊อก'}
+                      <Box component="span" sx={{ color: G.accent }}> → ดูสต๊อก</Box>
+                    </Typography>
+                  )}
+                  {/* 📦 ทองที่ลูกค้าจ่ายแล้วแต่ยังไม่ได้รับ */}
+                  {!!barGoldStock?.pending_pickup?.bills && (
+                    <Typography onClick={() => navigate('/bar-pending')}
+                      sx={{ color: G.warning, fontSize: 11.5, mt: 0.5, cursor: 'pointer', fontWeight: 600, '&:hover': { color: G.accent } }}>
+                      📦 ค้างส่งลูกค้า {barGoldStock.pending_pickup.bills} บิล · {barGoldStock.pending_pickup.pieces} แท่ง · {fmtD(barGoldStock.pending_pickup.total_baht)} บาท →
+                    </Typography>
+                  )}
                 </CardContent>
               </Card>
             </Grid>
@@ -477,6 +494,13 @@ export default function Dashboard() {
             </Grid>
           </>}
         </Grid>
+
+        <SectionDivider label="ลิ้นชักเงินสด" en="CASH · DRAWER" />
+
+        {/* ── 💵 ลิ้นชักเงินสด ── */}
+        <Box sx={{ mb: 3 }}>
+          <CashDrawerCard period={period} selectedDate={selectedDate} selectedMonth={selectedMonth} selectedYear={selectedYear} />
+        </Box>
 
         <SectionDivider label="สรุปธุรกรรม" en="DETAIL · BREAKDOWN" />
 

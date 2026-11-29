@@ -1,11 +1,12 @@
 # path: gold/backend/routers/dashboard.py
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, HTTPException
 from sqlalchemy.orm import Session
 from sqlalchemy import func, and_
 from database import get_db
 from models import BarGold, AllGoldTransaction, OrnamentGold
-from datetime import datetime, timedelta
+from bar_stock_service import stock_summary
+from datetime import datetime, timedelta, timezone
 from collections import defaultdict
 from typing import Optional
 
@@ -459,26 +460,163 @@ def get_all_transactions_graph_data(
 
 @router.get("/dashboard/bar-gold-stock")
 def get_bar_gold_stock(db: Session = Depends(get_db)):
-    """Calculates and returns the total remaining stock of bar gold in grams."""
-    total_buy_weight = db.query(func.sum(BarGold.weightBaht)).filter(
-        and_(BarGold.mode == "buy", BarGold.weightBaht >= 5)
-    ).scalar() or 0.0
-    total_sell_weight = db.query(func.sum(BarGold.weightBaht)).filter(
-        and_(BarGold.mode == "sell", BarGold.weightBaht >= 5)
-    ).scalar() or 0.0
-    # 3. ยอดแลกเป็นรูปพรรณ (Bar Gold Exchange) (ลด Stock)
-    exchange_weight = db.query(func.sum(BarGold.weightBaht)).filter(
-        and_(BarGold.mode == "exchange_to_ornament", BarGold.weightBaht >= 5)
-    ).scalar() or 0.0
+    """สต๊อกทองแท่งคงเหลือ แยกตามขนาด (จาก bar_stock_move)
 
-    remaining_baht = total_sell_weight - total_buy_weight - exchange_weight
-    remaining_grams = remaining_baht * 15.244
+    ✅ เลิกใช้สูตรเดิมที่นับเฉพาะบิล >= 5 บาท และซ่อนยอด < 4 บาท
+    ✅ แท่ง "อื่นๆ" (น้ำหนักไม่มาตรฐาน) ไม่นับรวม
+    ยังส่ง remaining_baht / remaining_grams ให้หน้าเดิมใช้ได้ + by_size สำหรับตารางแยกขนาด
+    """
+    s = stock_summary(db)
+    return {
+        "remaining_baht": s["total_baht"],
+        "remaining_grams": s["total_gram"],
+        "has_opening": s["has_opening"],
+        "last_count_date": s["last_count_date"],
+        "by_size": s["sizes"],
+        "pending_pickup": s["pending_pickup"],
+    }
 
-    if remaining_baht < 4:
-        remaining_baht = 0.0
-        remaining_grams = 0.0
+
+# ======================================================================
+# 💵 ลิ้นชักเงินสด: เงินเข้า − เงินออก แยกเงินสด/เงินโอน และขาด/เกิน
+# ======================================================================
+# เงินเข้า (บาท) : ไถ่, ดอก, ขายทองรูปพรรณ, เงินเปลี่ยนทอง, ขายเพชร, ขายทองแท่ง (จากตารางทองแท่ง)
+# เงินออก (บาท) : จำนำ, ซื้อทองรูปพรรณ, ซื้อเพชร, ค่าใช้จ่าย, ซื้อทองแท่ง (จากตารางทองแท่ง)
+# เงินสดเข้า = เงินเข้ารวม − รับโอน    |  เงินสดออก = เงินออกรวม − จ่ายโอน
+# ควรมีในลิ้นชัก = เงินตั้งต้น + เงินสดเข้า − เงินสดออก
+# ขาด/เกิน = เงินที่นับได้จริง − ควรมีในลิ้นชัก   (ติดลบ = ขาด, บวก = เกิน)
+# ✅ แบ่งวันตามเวลาไทย (DB เก็บ UTC) — รายการ 00:00–07:00 ไม่ตกไปวันก่อน
+
+BKK_TZ = timezone(timedelta(hours=7))
+BAR_SHOP_BUYS_IN = "sell"    # ลูกค้าขายให้ร้าน
+BAR_SHOP_SELLS_OUT = "buy"   # ร้านขายให้ลูกค้า
+
+CASH_IN_FIELDS = {          # ชื่อที่ส่งออก : ฟิลด์ใน AllGoldTransaction
+    "redeem": "redeem",                 # ไถ่
+    "interest": "interest",             # ดอก
+    "ornament_sell": "sellOutAmount",   # ขายทองรูปพรรณ
+    "exchange": "exchangeAmount",       # เงินเปลี่ยนทอง
+    "diamond_sell": "diamondSellOut",   # ขายเพชร
+}
+CASH_OUT_FIELDS = {
+    "pawn": "pawn",                     # จำนำ
+    "ornament_buy": "buyInAmount",      # ซื้อทองรูปพรรณ
+    "diamond_buy": "diamondBuyIn",      # ซื้อเพชร
+    "expenses": "expenses",             # ค่าใช้จ่าย
+}
+
+
+def _parse_day(value: str, field_name: str):
+    try:
+        return datetime.strptime(value, '%Y-%m-%d').date()
+    except (ValueError, TypeError):
+        raise HTTPException(status_code=400, detail=f"{field_name} ต้องเป็นรูปแบบ YYYY-MM-DD")
+
+
+def _bkk_day(dt: datetime):
+    """วันที่ตามเวลาไทยของค่าที่เก็บใน DB (naive = UTC)"""
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(BKK_TZ).date()
+
+
+def _empty_day():
+    return {
+        "in": {k: 0.0 for k in list(CASH_IN_FIELDS) + ["bar_sell"]},
+        "out": {k: 0.0 for k in list(CASH_OUT_FIELDS) + ["bar_buy"]},
+        "transfer_in": 0.0,
+        "transfer_out": 0.0,
+        "opening_cash": None,
+        "counted_cash": None,
+    }
+
+
+def _finish(d: dict) -> dict:
+    total_in = sum(d["in"].values())
+    total_out = sum(d["out"].values())
+    cash_in = total_in - d["transfer_in"]
+    cash_out = total_out - d["transfer_out"]
+    net_cash = cash_in - cash_out
+    expected = d["opening_cash"] + net_cash if d["opening_cash"] is not None else None
+    diff = d["counted_cash"] - expected if (d["counted_cash"] is not None and expected is not None) else None
+    return {
+        **d,
+        "total_in": total_in,
+        "total_out": total_out,
+        "cash_in": cash_in,
+        "cash_out": cash_out,
+        "net_cash": net_cash,
+        "expected_cash": expected,
+        "difference": diff,
+    }
+
+
+@router.get("/dashboard/cash-drawer")
+def get_cash_drawer(
+    start_date: Optional[str] = Query(None, description="YYYY-MM-DD ตามเวลาไทย (ไม่ใส่ = วันนี้)"),
+    end_date: Optional[str] = Query(None, description="YYYY-MM-DD ตามเวลาไทย (ไม่ใส่ = เท่ากับ start_date)"),
+    db: Session = Depends(get_db),
+):
+    start_day = _parse_day(start_date, "start_date") if start_date else datetime.now(BKK_TZ).date()
+    end_day = _parse_day(end_date, "end_date") if end_date else start_day
+    if end_day < start_day:
+        raise HTTPException(status_code=400, detail="end_date ต้องไม่น้อยกว่า start_date")
+
+    # ช่วงเวลาไทย 00:00 ของวันแรก ถึงก่อน 00:00 ของวันถัดจากวันสุดท้าย → แปลงเป็น UTC naive สำหรับเทียบกับ DB
+    start_utc = datetime(start_day.year, start_day.month, start_day.day, tzinfo=BKK_TZ).astimezone(timezone.utc).replace(tzinfo=None)
+    end_next = end_day + timedelta(days=1)
+    end_utc = datetime(end_next.year, end_next.month, end_next.day, tzinfo=BKK_TZ).astimezone(timezone.utc).replace(tzinfo=None)
+
+    days = defaultdict(_empty_day)
+
+    rows = db.query(AllGoldTransaction).filter(
+        AllGoldTransaction.date >= start_utc, AllGoldTransaction.date < end_utc
+    ).order_by(AllGoldTransaction.date, AllGoldTransaction.id).all()
+    for t in rows:
+        d = days[_bkk_day(t.date)]
+        for key, field in CASH_IN_FIELDS.items():
+            d["in"][key] += getattr(t, field) or 0.0
+        for key, field in CASH_OUT_FIELDS.items():
+            d["out"][key] += getattr(t, field) or 0.0
+        d["transfer_in"] += t.transferIn or 0.0
+        d["transfer_out"] += t.transferOut or 0.0
+        # ถ้าวันเดียวมีหลายรายการ: ใช้เงินตั้งต้นรายการแรกที่กรอก และยอดนับรายการสุดท้ายที่กรอก
+        if t.openingCash is not None and d["opening_cash"] is None:
+            d["opening_cash"] = t.openingCash
+        if t.countedCash is not None:
+            d["counted_cash"] = t.countedCash
+
+    bars = db.query(BarGold).filter(BarGold.date >= start_utc, BarGold.date < end_utc).all()
+    for b in bars:
+        d = days[_bkk_day(b.date)]
+        if b.mode == BAR_SHOP_SELLS_OUT:
+            d["in"]["bar_sell"] += b.amount or 0.0
+        elif b.mode == BAR_SHOP_BUYS_IN:
+            d["out"]["bar_buy"] += b.amount or 0.0
+
+    day_list = [{"date": k.strftime('%Y-%m-%d'), **_finish(v)} for k, v in sorted(days.items())]
+
+    # รวมทั้งช่วง (เงินตั้งต้น/นับจริง ใช้ได้เฉพาะรายวัน จึงรวมเฉพาะยอดขาด/เกิน)
+    total = _empty_day()
+    for d in day_list:
+        for k in total["in"]:
+            total["in"][k] += d["in"][k]
+        for k in total["out"]:
+            total["out"][k] += d["out"][k]
+        total["transfer_in"] += d["transfer_in"]
+        total["transfer_out"] += d["transfer_out"]
+    summary = _finish(total)
+    if start_day == end_day:
+        # ช่วงวันเดียว: แสดงเงินตั้งต้น/นับจริง/ขาดเกินของวันนั้นตรง ๆ
+        summary = {k: v for k, v in day_list[0].items() if k != "date"} if day_list else summary
+    else:
+        diffs = [d["difference"] for d in day_list if d["difference"] is not None]
+        summary["difference"] = sum(diffs) if diffs else None
+        summary["days_counted"] = len(diffs)
 
     return {
-        "remaining_baht": remaining_baht,
-        "remaining_grams": remaining_grams,
+        "start_date": start_day.strftime('%Y-%m-%d'),
+        "end_date": end_day.strftime('%Y-%m-%d'),
+        "summary": summary,
+        "days": day_list,
     }

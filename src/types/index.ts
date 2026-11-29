@@ -25,6 +25,12 @@ export interface BarGoldRecord {
   weightGram: number;
   amount: number;
   remark: string | null;
+  /** รายการแท่ง (ขนาด × จำนวน) — [] = บิลเก่าก่อนแยกขนาด */
+  items?: import("../components/BarLinesEditor").BarItem[];
+  /** 📦 ลูกค้าจ่ายก่อน รับทองทีหลัง: pending = รอรับทอง, delivered = ส่งแล้ว, sold_back = ขายคืน */
+  pickup_status?: "pending" | "delivered" | "sold_back" | null;
+  pickup_closed_at?: string | null;
+  sold_back_bill_id?: number | null;
 }
 
 export interface OrnamentGoldRecord {
@@ -90,6 +96,8 @@ export interface WholesalerPickupRecord {
   bar_used_baht: number;
   making_fee: number;
   remark: string;
+  /** แท่งจากตู้ที่เอาไปแลก — [] = รายการเก่าก่อนแยกขนาด */
+  bar_items?: import("../components/BarLinesEditor").BarItem[];
 }
 
 export interface WholesalerSummaryItem {
@@ -134,6 +142,14 @@ export interface AuditLogEntry {
 export interface AllGoldTransactionRecord {
   id: number;
   date: string;
+  // 💵 ลิ้นชักเงินสด (บาท)
+  buyInAmount?: number;
+  sellOutAmount?: number;
+  exchangeAmount?: number;
+  transferIn?: number;
+  transferOut?: number;
+  openingCash?: number | null;
+  countedCash?: number | null;
   redeem: number;
   interest: number;
   pawn: number;

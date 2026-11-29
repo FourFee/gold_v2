@@ -24,7 +24,7 @@ if %errorlevel% neq 0 goto :fail
 rem Backend: copy code files only. NEVER copy *.db (the server keeps the real customer data)
 rem or the .env folder (server Python venv). uvicorn runs with --reload and picks up new code itself.
 echo [3/4] Uploading backend code (no database)...
-tar -czf backend_code.tar.gz -C backend --exclude=__pycache__ --exclude=*.pyc --exclude=*.db main.py models.py schemas.py database.py audit.py requirements.txt routers
+tar -czf backend_code.tar.gz -C backend --exclude=__pycache__ --exclude=*.pyc --exclude=*.db main.py models.py schemas.py database.py audit.py bar_stock_service.py requirements.txt routers
 scp backend_code.tar.gz %SERVER%:/tmp/
 if %errorlevel% neq 0 goto :fail
 if exist backend_code.tar.gz del backend_code.tar.gz

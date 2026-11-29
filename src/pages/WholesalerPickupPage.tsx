@@ -20,6 +20,7 @@ import { useNotify } from "../hooks/useNotify";
 import { usePersistedForm } from "../hooks/usePersistedForm";
 import { makeG } from "../utils/dashboardTokens";
 import { Wholesaler } from "../types";
+import BarLinesEditor, { emptySelection, selectionTotals, toApiLines, useBarSizes, type BarSelection } from "../components/BarLinesEditor";
 
 const MONO = '"JetBrains Mono", ui-monospace, monospace';
 
@@ -53,6 +54,10 @@ export default function WholesalerPickupPage() {
   const [manageOpen, setManageOpen] = useState(false);
   const [deletingId, setDeletingId] = useState<number | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
+  // 🪙 แท่งจากตู้ที่เอาไปแลก → ตัดสต๊อกตามขนาด
+  const [bars, setBars] = useState<BarSelection>(emptySelection());
+  const { sizes, stock, hasOpening } = useBarSizes();
+  const barTotals = selectionTotals(bars, sizes);
 
   const fetchWholesalers = useCallback(async () => {
     try {
@@ -78,8 +83,6 @@ export default function WholesalerPickupPage() {
       ...prev,
       weight_baht: v,
       weight_gram: isNaN(grams) ? "" : grams.toFixed(2),
-      // ถ้ายังไม่กรอกน้ำหนักทองแท่งที่ใช้แลก ให้ default เท่ากับน้ำหนักที่หยิบ
-      bar_used_baht: prev.bar_used_baht === "" ? v : prev.bar_used_baht,
     }));
   };
 
@@ -92,6 +95,7 @@ export default function WholesalerPickupPage() {
     if (!form.wholesaler_id) { notify("กรุณาเลือกร้านส่ง", "error"); return null; }
     const wb = parseFloat(form.weight_baht);
     if (isNaN(wb) || wb <= 0) { notify("น้ำหนักทองที่หยิบต้องมากกว่า 0", "error"); return null; }
+    if (toApiLines(bars).length === 0) { notify("กรุณาเลือกแท่งจากตู้ที่เอาไปแลก", "error"); return null; }
     return { wb };
   };
 
@@ -115,7 +119,7 @@ export default function WholesalerPickupPage() {
         pickup_date: dateIso,
         weight_baht: wb,
         weight_gram: isNaN(wg) ? wb * GOLD_BAHT_TO_GRAM_ORNAMENT : wg,
-        bar_used_baht: parseFloat(form.bar_used_baht) || wb,
+        bar_lines: toApiLines(bars),   // backend ตัดสต๊อก + คำนวณ bar_used_baht ให้
         making_fee: parseFloat(form.making_fee) || 0,
         remark: form.remark,
       };
@@ -130,7 +134,7 @@ export default function WholesalerPickupPage() {
         throw new Error(detail?.detail ? String(detail.detail) : `บันทึกไม่สำเร็จ (${res.status})`);
       }
       notify("บันทึกเรียบร้อย", "success");
-      clearForm();
+      clearForm(); setBars(emptySelection());
       navigate("/wholesaler-pickup-list");
     } catch (err) {
       notify((err as Error).message, "error");
@@ -139,7 +143,7 @@ export default function WholesalerPickupPage() {
     }
   };
 
-  const handleClear = () => { clearForm(); setDateEdited(false); };
+  const handleClear = () => { clearForm(); setDateEdited(false); setBars(emptySelection()); };
 
   const handleDeleteWholesaler = async (id: number) => {
     setDeletingId(id);
@@ -290,11 +294,18 @@ export default function WholesalerPickupPage() {
               disabled sx={inputSx}
               InputProps={{ sx: { fontFamily: MONO, bgcolor: alpha(G.accent, 0.04) } }} />
           </Grid>
+          <Grid item xs={12}>
+            <Typography sx={{ ...labelSx }}>แท่งจากตู้ที่เอาไปแลก (ตัดสต๊อก)</Typography>
+            {!hasOpening && (
+              <Alert severity="info" sx={{ mb: 1.5 }}>ยังไม่ได้นับสต๊อกยกมา — ระบบยังไม่บล็อกถ้าเลือกเกินสต๊อก</Alert>
+            )}
+            <BarLinesEditor sizes={sizes} value={bars} onChange={setBars}
+              allowOther={false} stock={stock} warnOverStock={hasOpening} />
+          </Grid>
           <Grid item xs={12} sm={6}>
-            <TextField fullWidth label="น้ำหนักทองแท่งที่ใช้แลก (บาท)" name="bar_used_baht"
-              value={form.bar_used_baht} onChange={handleField}
-              type="number" inputProps={{ step: "0.01", min: 0 }} sx={inputSx}
-              helperText="default = เท่ากับน้ำหนักที่หยิบ" />
+            <TextField fullWidth label="น้ำหนักทองแท่งที่ใช้แลก (บาท) — คำนวณอัตโนมัติ"
+              value={barTotals.baht ? barTotals.baht.toFixed(4) : ""} disabled sx={inputSx}
+              InputProps={{ sx: { fontFamily: MONO, bgcolor: alpha(G.accent, 0.04) } }} />
           </Grid>
           <Grid item xs={12} sm={6}>
             <TextField fullWidth label="ค่ากำเหน็จ (บาท)" name="making_fee"

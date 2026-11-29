@@ -1,6 +1,6 @@
 from fastapi import APIRouter
 from pydantic import BaseModel
-from typing import Optional
+from typing import List, Optional
 import socket
 import os
 
@@ -16,6 +16,13 @@ TYPE_LABEL = {
     "bar":      "ใบซื้อขายทองแท่ง",
     "ornament": "ใบซื้อขายทองรูปพรรณ",
     "redeem":   "ใบไถ่จำนำ",
+    "bar_stub": "ใบต้นขั้วรับทอง",
+}
+
+# ใบต้นขั้วรับทอง: คำอธิบายท้ายใบแต่ละฉบับ
+STUB_NOTES = {
+    "ฉบับร้าน":   "ลูกค้าเขียนวันที่/ชื่อ และเซ็นรับเมื่อมารับทอง",
+    "ฉบับลูกค้า": "นำใบนี้มาแสดงเพื่อรับทอง (ร้านเก็บคืน)",
 }
 
 # ESC/POS constants
@@ -56,9 +63,26 @@ class PrintData(BaseModel):
     interest:  Optional[float] = None
     dueDate:   Optional[str]   = None
     remark:    Optional[str]   = ""
+    receiptNo: Optional[str]   = None
+    date:      Optional[str]   = None          # ISO — ไม่ส่ง = เวลาตอนพิมพ์
+    items:     Optional[List[str]] = None      # เช่น ["5 บาท x 2"]
+    copies:    Optional[List[str]] = None      # พิมพ์หลายฉบับ เช่น ["ฉบับร้าน", "ฉบับลูกค้า"]
 
 
-def build_escpos(data: PrintData) -> bytes:
+def _date_text(iso: Optional[str]) -> str:
+    from datetime import datetime, timedelta, timezone
+    if not iso:
+        return datetime.now().strftime("%d/%m/%Y %H:%M")
+    try:
+        d = datetime.fromisoformat(iso.replace("Z", "+00:00"))
+        if d.tzinfo is not None:
+            d = d.astimezone(timezone(timedelta(hours=7)))   # เวลาไทย
+        return d.strftime("%d/%m/%Y %H:%M")
+    except ValueError:
+        return iso
+
+
+def build_escpos(data: PrintData, copy_label: Optional[str] = None) -> bytes:
     shop      = data.shopName or SHOP_NAME
     fullname  = f"{data.firstname or ''} {data.lastname or ''}".strip() or "-"
     type_lbl  = TYPE_LABEL.get(data.type, "ใบเสร็จ")
@@ -74,13 +98,16 @@ def build_escpos(data: PrintData) -> bytes:
     buf += SEP
 
     # ── ประเภทใบเสร็จ + วันที่ ─────────────────
+    stub = data.type == "bar_stub"
     buf += CENTER + BOLD_ON
     buf += th(type_lbl) + LF
+    if copy_label:
+        buf += th(f"({copy_label})") + LF
     buf += BOLD_OFF
 
-    from datetime import datetime
-    now = datetime.now().strftime("%d/%m/%Y %H:%M")
-    buf += th(f"วันที่: {now}") + LF
+    buf += th(f"{'วันที่จ่ายเงิน' if stub else 'วันที่'}: {_date_text(data.date)}") + LF
+    if data.receiptNo:
+        buf += th(f"เลขที่บิล: {data.receiptNo}") + LF
 
     buf += SEP
 
@@ -97,6 +124,8 @@ def build_escpos(data: PrintData) -> bytes:
     # ── รายการ ────────────────────────────────
     if data.goldType:
         buf += th(f"ประเภท: {data.goldType}") + LF
+    for it in data.items or []:
+        buf += th(f"  - {it}") + LF
     if data.purity:
         buf += th(f"ความบริสุทธิ์: {data.purity}") + LF
     if data.weight is not None:
@@ -114,11 +143,23 @@ def build_escpos(data: PrintData) -> bytes:
 
     buf += SEP
 
-    # ── ลายเซ็น ───────────────────────────────
-    buf += LF
-    buf += th("ลายเซ็นพนักงาน ............") + LF
-    buf += LF
-    buf += th("ลายเซ็นลูกค้า  ............") + LF
+    if stub:
+        # ── ใบต้นขั้ว: ยังไม่ได้รับทอง + ช่องเขียนมือตอนมารับ ──
+        buf += CENTER + BOLD_ON + th("*** ยังไม่ได้รับทอง ***") + LF + BOLD_OFF + LEFT
+        buf += SEP
+        buf += th("กรอกเมื่อมารับทอง") + LF + LF
+        buf += th("วันที่รับทอง ......................") + LF + LF
+        buf += th("ชื่อผู้รับ ........................") + LF + LF
+        buf += th("ลายเซ็นผู้รับ .....................") + LF + LF
+        buf += th("ลายเซ็นพนักงาน ...................") + LF
+        if copy_label in STUB_NOTES:
+            buf += SEP + CENTER + th(STUB_NOTES[copy_label]) + LF
+    else:
+        # ── ลายเซ็น ───────────────────────────────
+        buf += LF
+        buf += th("ลายเซ็นพนักงาน ............") + LF
+        buf += LF
+        buf += th("ลายเซ็นลูกค้า  ............") + LF
 
     buf += SEP
 
@@ -147,7 +188,7 @@ def check_printer():
 @router.post("/receipt")
 def print_receipt(data: PrintData):
     try:
-        raw = build_escpos(data)
+        raw = b"".join(build_escpos(data, lbl) for lbl in (data.copies or [None]))
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
             s.settimeout(5)
             s.connect((PRINTER_IP, PRINTER_PORT))

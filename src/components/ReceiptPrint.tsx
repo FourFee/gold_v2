@@ -3,7 +3,7 @@ import dayjs from "dayjs";
 import { API_BASE } from "../config";
 
 export interface ReceiptData {
-  type: "pawn" | "bar" | "ornament" | "redeem";
+  type: "pawn" | "bar" | "ornament" | "redeem" | "bar_stub";
   shopName?: string;
   receiptNo?: string;
   date?: string;
@@ -24,6 +24,9 @@ export interface ReceiptData {
   // จำนำ
   interest?: number;
   dueDate?: string;
+  // ทองแท่ง: รายการแท่ง เช่น ["5 บาท x 2"] และพิมพ์หลายฉบับ เช่น ["ฉบับร้าน", "ฉบับลูกค้า"]
+  items?: string[];
+  copies?: string[];
 }
 
 const TYPE_LABEL: Record<string, string> = {
@@ -31,6 +34,12 @@ const TYPE_LABEL: Record<string, string> = {
   bar: "ใบซื้อขายทองแท่ง",
   ornament: "ใบซื้อขายทองรูปพรรณ",
   redeem: "ใบไถ่จำนำ",
+  bar_stub: "ใบต้นขั้วรับทอง",
+};
+
+const STUB_NOTES: Record<string, string> = {
+  "ฉบับร้าน": "ลูกค้าเขียนวันที่/ชื่อ และเซ็นรับเมื่อมารับทอง",
+  "ฉบับลูกค้า": "นำใบนี้มาแสดงเพื่อรับทอง (ร้านเก็บคืน)",
 };
 
 function buildReceiptHtml(data: ReceiptData): string {
@@ -56,6 +65,82 @@ function buildReceiptHtml(data: ReceiptData): string {
       <td style="padding:1.5mm 0;color:#333">${label}</td>
       <td style="padding:1.5mm 0;text-align:right;font-weight:600">${val}</td>
     </tr>`).join("");
+
+  const stub = data.type === "bar_stub";
+  const itemsHtml = (data.items || []).map((t) => `<div style="padding:0.5mm 0 0.5mm 3mm">- ${t}</div>`).join("");
+  const section = (copy?: string) => `
+  <div class="logo-container">
+    <svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
+      <!-- วงกลมพื้นหลัง -->
+      <circle cx="50" cy="50" r="46" fill="#8B0000" stroke="#D4AF37" stroke-width="2.5"/>
+      
+      <!-- ตัวอักษร JD -->
+      <text 
+        x="50" 
+        y="50" 
+        fill="#FFD700" 
+        font-size="36" 
+        font-weight="bold" 
+        font-family="'Times New Roman', Times, serif" 
+        text-anchor="middle" 
+        dominant-baseline="central" 
+        letter-spacing="1">JD</text>
+    </svg>
+  </div>
+  <div class="center">
+    <div class="shop">${shopName}</div>
+    <div style="font-size:12px;color:#444">ห้างทองจินดา · โทร 038-222299</div>
+  </div>
+  <div class="line"></div>
+  <div class="center">
+    <div class="type">${typeLabel}</div>
+    ${copy ? `<div style="font-size:12px;font-weight:700">(${copy})</div>` : ""}
+    <div style="font-size:12px;color:#333">${stub ? "วันที่จ่ายเงิน" : "วันที่"}: ${dateStr}</div>
+    ${data.receiptNo ? `<div style="font-size:12px;color:#333">เลขที่บิล: ${data.receiptNo}</div>` : ""}
+  </div>
+  <div class="line"></div>
+
+  <table>
+    <tr>
+      <td style="padding:1.5mm 0;color:#333">ชื่อ-นามสกุล</td>
+      <td style="padding:1.5mm 0;text-align:right;font-weight:600">${fullName}</td>
+    </tr>
+    ${data.idcard ? `<tr><td style="padding:1.5mm 0;color:#333">เลขบัตร</td><td style="padding:1.5mm 0;text-align:right">${data.idcard}</td></tr>` : ""}
+    ${data.phone ? `<tr><td style="padding:1.5mm 0;color:#333">โทร</td><td style="padding:1.5mm 0;text-align:right">${data.phone}</td></tr>` : ""}
+  </table>
+
+  <div class="line"></div>
+
+  <table>${rowsHtml}</table>
+  ${itemsHtml}
+
+  <div class="line"></div>
+  ${stub ? `
+  <div class="center" style="font-weight:700;font-size:14px">*** ยังไม่ได้รับทอง ***</div>
+  <div class="line"></div>
+  <div style="font-size:12px;color:#333;margin-bottom:2mm">กรอกเมื่อมารับทอง</div>
+  <div style="line-height:9mm">
+    <div>วันที่รับทอง ........................................</div>
+    <div>ชื่อผู้รับ ..............................................</div>
+    <div>ลายเซ็นผู้รับ .........................................</div>
+    <div>ลายเซ็นพนักงาน ....................................</div>
+  </div>
+  ${copy && STUB_NOTES[copy] ? `<div class="line"></div><div class="center" style="font-size:12px">${STUB_NOTES[copy]}</div>` : ""}
+  ` : `
+  <div class="sign">
+    <div class="sign-box">
+      <div class="sign-line">ลายเซ็นพนักงาน</div>
+    </div>
+    <div class="sign-box">
+      <div class="sign-line">ลายเซ็นลูกค้า</div>
+    </div>
+  </div>
+  `}
+
+  <div class="footer">
+    ขอบคุณที่ใช้บริการ · ${shopName}
+  </div>
+`;
 
   return `<!DOCTYPE html>
 <html>
@@ -98,63 +183,7 @@ function buildReceiptHtml(data: ReceiptData): string {
 </style>
 </head>
 <body>
-  <div class="logo-container">
-    <svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
-      <!-- วงกลมพื้นหลัง -->
-      <circle cx="50" cy="50" r="46" fill="#8B0000" stroke="#D4AF37" stroke-width="2.5"/>
-      
-      <!-- ตัวอักษร JD -->
-      <text 
-        x="50" 
-        y="50" 
-        fill="#FFD700" 
-        font-size="36" 
-        font-weight="bold" 
-        font-family="'Times New Roman', Times, serif" 
-        text-anchor="middle" 
-        dominant-baseline="central" 
-        letter-spacing="1">JD</text>
-    </svg>
-  </div>
-  <div class="center">
-    <div class="shop">${shopName}</div>
-    <div style="font-size:12px;color:#444">ห้างทองจินดา · โทร 038-222299</div>
-  </div>
-  <div class="line"></div>
-  <div class="center">
-    <div class="type">${typeLabel}</div>
-    <div style="font-size:12px;color:#333">วันที่: ${dateStr}</div>
-    ${data.receiptNo ? `<div style="font-size:12px;color:#333">เลขที่: ${data.receiptNo}</div>` : ""}
-  </div>
-  <div class="line"></div>
-
-  <table>
-    <tr>
-      <td style="padding:1.5mm 0;color:#333">ชื่อ-นามสกุล</td>
-      <td style="padding:1.5mm 0;text-align:right;font-weight:600">${fullName}</td>
-    </tr>
-    ${data.idcard ? `<tr><td style="padding:1.5mm 0;color:#333">เลขบัตร</td><td style="padding:1.5mm 0;text-align:right">${data.idcard}</td></tr>` : ""}
-    ${data.phone ? `<tr><td style="padding:1.5mm 0;color:#333">โทร</td><td style="padding:1.5mm 0;text-align:right">${data.phone}</td></tr>` : ""}
-  </table>
-
-  <div class="line"></div>
-
-  <table>${rowsHtml}</table>
-
-  <div class="line"></div>
-
-  <div class="sign">
-    <div class="sign-box">
-      <div class="sign-line">ลายเซ็นพนักงาน</div>
-    </div>
-    <div class="sign-box">
-      <div class="sign-line">ลายเซ็นลูกค้า</div>
-    </div>
-  </div>
-
-  <div class="footer">
-    ขอบคุณที่ใช้บริการ · ${shopName}
-  </div>
+${(data.copies && data.copies.length ? data.copies : [undefined]).map((c, i) => `${i > 0 ? '<div style="page-break-before:always"></div>' : ""}${section(c)}`).join("")}
 </body>
 </html>`;
 }

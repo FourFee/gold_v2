@@ -20,6 +20,8 @@ import BarGoldExchangeHistory from "./pages/BarGoldExchangeHistory";
 import WholesalerPickupPage from "./pages/WholesalerPickupPage";
 import WholesalerPickupList from "./pages/WholesalerPickupList";
 import AuditLogPage from "./pages/AuditLogPage";
+import BarStockPage from "./pages/BarStockPage";
+import PendingPickupPage from "./pages/PendingPickupPage";
 
 import ThemeContextProvider from "./layout/ThemeContext";
 
@@ -45,6 +47,8 @@ root.render(
               <Route path="/wholesaler-pickup" element={<WholesalerPickupPage />} />
               <Route path="/wholesaler-pickup-list" element={<WholesalerPickupList />} />
               <Route path="/audit-log" element={<AuditLogPage />} />
+              <Route path="/bar-stock" element={<BarStockPage />} />
+              <Route path="/bar-pending" element={<PendingPickupPage />} />
             </Route>
           </Routes>
         </BrowserRouter>

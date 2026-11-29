@@ -5,7 +5,7 @@ import {
   Button, TextField, IconButton, TablePagination, Grid, alpha, CircularProgress,
   Skeleton, InputAdornment, Tooltip,
 } from "@mui/material";
-import { Dialog, DialogTitle, DialogContent, DialogActions } from "@mui/material";
+import { Chip, Dialog, DialogTitle, DialogContent, DialogActions } from "@mui/material";
 import { Edit, Save, Delete, Search as SearchIcon, TrendingUp, TrendingDown, Refresh, Add, Print } from "@mui/icons-material";
 import { useNavigate, useLocation } from "react-router-dom";
 import { useTheme } from "@mui/material/styles";
@@ -16,6 +16,7 @@ import { AdapterDayjs } from '@mui/x-date-pickers/AdapterDayjs';
 import { DatePicker } from '@mui/x-date-pickers/DatePicker';
 import { Snackbar, Alert } from "@mui/material";
 import { API_BASE, GOLD_BAHT_TO_GRAM_BAR } from "../config";
+import BarLinesEditor, { selectionFromItems, selectionTotals, toApiLines, useBarSizes, type BarItem, type BarSelection } from "../components/BarLinesEditor";
 import { useNotify } from "../hooks/useNotify";
 import { makeG } from "../utils/dashboardTokens";
 import { dateHaystack, buildSearchFilter } from "../utils/listFilter";
@@ -41,6 +42,29 @@ type BarGoldEditForm = Omit<Partial<BarGoldRecord>, 'date' | 'weightBaht' | 'wei
   weightGram?: number | string;
   amount?: number | string;
 };
+
+const PICKUP_LABEL: Record<string, { label: string; color: "warning" | "success" | "info" }> = {
+  pending:   { label: "📦 รอรับทอง", color: "warning" },
+  delivered: { label: "ส่งทองแล้ว", color: "success" },
+  sold_back: { label: "ขายคืนก่อนรับ", color: "info" },
+};
+
+/** สถานะรอรับทอง (ลูกค้าจ่ายก่อน) */
+function PickupChip({ status }: { status?: string | null }) {
+  const p = status ? PICKUP_LABEL[status] : undefined;
+  if (!p) return null;
+  return <Chip size="small" color={p.color} label={p.label} sx={{ height: 18, fontSize: 10.5, mt: 0.25 }} />;
+}
+
+/** รายการแท่งของบิล เช่น "1 บาท ×2" */
+function ItemLine({ items, color }: { items?: BarItem[]; color: string }) {
+  if (!items || items.length === 0) return null;
+  return (
+    <Typography sx={{ fontSize: 11, color, mt: 0.25, whiteSpace: 'normal', lineHeight: 1.3 }}>
+      {items.map(it => it.in_stock ? `${it.label} ×${it.qty}` : `อื่นๆ ${it.weight_gram_each}ก. ×${it.qty}`).join(', ')}
+    </Typography>
+  );
+}
 
 const MODES = [
   { value: 'buy',  label: 'ขายออก', Icon: TrendingUp  },
@@ -72,6 +96,11 @@ export default function BarGoldList() {
   const [strMap, setStrMap]         = useState<Map<number, StrRecord[]>>(new Map());
   const [strTx, setStrTx]           = useState<AmlTxInfo | null>(null);
   const [strInitial, setStrInitial] = useState<AmlExtra>(AML_EXTRA_INITIAL);
+  // 🪙 แก้รายการแท่งของบิลที่กำลังแก้ (null = ไม่เปลี่ยน)
+  const { sizes, stock, hasOpening, reload: reloadStock } = useBarSizes();
+  const [editLines, setEditLines] = useState<BarSelection | null>(null);
+  const [linesOpen, setLinesOpen] = useState(false);
+  const [draftLines, setDraftLines] = useState<BarSelection>({ counts: {}, others: [] });
 
   // Pre-fill search จาก ?q= ใน URL (มาจาก GlobalSearch)
   const location = useLocation();
@@ -152,7 +181,8 @@ export default function BarGoldList() {
         item.idcard,
         item.phone,
         item.address,
-        item.remark
+        item.remark,
+        (item.items || []).map(it => it.label).join(' ')
       ].join(' | ').toLowerCase();
 
       return matches(hay);
@@ -173,14 +203,30 @@ export default function BarGoldList() {
     if (!pendingDeleteId) return;
     setDeleting(pendingDeleteId); setConfirmOpen(false);
     try {
-      await fetch(`${API}/delete/${pendingDeleteId}`, { method: "DELETE" });
-      await fetchData();
-    } catch { notify("ลบข้อมูลไม่สำเร็จ", "error"); }
+      const res = await fetch(`${API}/delete/${pendingDeleteId}`, { method: "DELETE" });
+      if (!res.ok) {
+        const j = await res.json().catch(() => null);
+        throw new Error(typeof j?.detail === "string" ? j.detail : "ลบข้อมูลไม่สำเร็จ");
+      }
+      await fetchData(); reloadStock();
+    } catch (e) { notify((e as Error).message || "ลบข้อมูลไม่สำเร็จ", "error"); }
     finally { setDeleting(null); setPendingDeleteId(null); }
   };
 
+  const editingItem = editIndex !== null ? filteredData[page * rowsPerPage + editIndex] : null;
+  const editTotals = editLines ? selectionTotals(editLines, sizes) : null;
+  // แท่งที่บิลขายออกนี้ถืออยู่ — นับคืนก่อนเทียบสต๊อกตอนแก้
+  const heldByEditing = useMemo(() => {
+    const m: Record<number, number> = {};
+    if (editingItem?.mode === "buy") (editingItem.items || []).forEach(it => {
+      if (it.size_id != null) m[it.size_id] = (m[it.size_id] || 0) + it.qty;
+    });
+    return m;
+  }, [editingItem]);
+
   const startEdit = (i: number) => {
     setEditIndex(i);
+    setEditLines(null);
     const item = filteredData[page * rowsPerPage + i];
     // อ่านเป็น UTC แล้วแปลงเป็น local — ตรงกับวิธีที่ตารางแสดงผล
     setForm({ ...item, date: item.date ? dayjs.utc(item.date).local() : dayjs(),
@@ -209,22 +255,32 @@ export default function BarGoldList() {
         .toISOString();
     }
 
+    const lines = editLines ? toApiLines(editLines) : undefined;
+    if (lines && lines.length === 0) { notify("ต้องมีรายการแท่งอย่างน้อย 1 รายการ", "error"); return; }
+
     try {
       const res = await fetch(`${API}/update/${id}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          ...form,
-          date:       dateIso,
-          weightBaht: parseFloat(String(form.weightBaht || 0)),
-          weightGram: parseFloat(String(form.weightGram || 0)),
-          amount:     parseFloat(String(form.amount     || 0)),
+          date:      dateIso ?? undefined,
+          firstname: form.firstname ?? "",
+          lastname:  form.lastname ?? "",
+          idcard:    form.idcard ?? "",
+          address:   form.address ?? "",
+          phone:     form.phone ?? "",
+          remark:    form.remark ?? "",
+          amount:    parseFloat(String(form.amount || 0)),
+          lines,     // ไม่ส่ง = รายการแท่งเดิม (น้ำหนักคำนวณจากรายการแท่ง แก้ตรงๆ ไม่ได้แล้ว)
         }),
       });
-      if (!res.ok) throw new Error();
+      if (!res.ok) {
+        const j = await res.json().catch(() => null);
+        throw new Error(typeof j?.detail === "string" ? j.detail : "บันทึกไม่สำเร็จ");
+      }
       notify("บันทึกเรียบร้อย", "success");
-      setEditIndex(null); fetchData();
-    } catch { notify("บันทึกไม่สำเร็จ", "error"); }
+      setEditIndex(null); setEditLines(null); fetchData(); reloadStock();
+    } catch (e) { notify((e as Error).message || "บันทึกไม่สำเร็จ", "error"); }
   };
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -443,23 +499,28 @@ export default function BarGoldList() {
                             onChange={handleChange} fullWidth />
                         </TableCell>
                       ))}
-                      {(['weightBaht','weightGram','amount'] as const).map(field => (
-                        <TableCell
-                          key={field}
-                          align="right"
-                          sx={field === 'weightGram' ? { display: { xs: 'none', md: 'table-cell' } } : undefined}
-                        >
-                          <TextField
-                            size="small"
-                            name={field}
-                            type="number"
-                            value={form[field] || ''}
-                            onChange={handleChange}
-                            fullWidth
-                            disabled={field === 'weightGram'}
-                          />
-                        </TableCell>
-                      ))}
+                      <TableCell align="right">
+                        <Typography sx={{ fontFamily: MONO, fontSize: 13, fontWeight: 600, color: G.brass }}>
+                          {(editTotals ? editTotals.baht : Number(item.weightBaht) || 0).toFixed(editTotals ? 4 : 2)}
+                        </Typography>
+                        {editLines
+                          ? <Typography sx={{ fontSize: 11, color: G.accent }}>แก้แล้ว {toApiLines(editLines).length} รายการ</Typography>
+                          : <ItemLine items={item.items} color={G.textMuted} />}
+                        <PickupChip status={item.pickup_status} />
+                        <Button size="small" sx={{ fontSize: 11, p: 0, minWidth: 0, color: G.accent }}
+                          onClick={() => { setDraftLines(editLines ?? selectionFromItems(item.items || [])); setLinesOpen(true); }}>
+                          แก้รายการแท่ง
+                        </Button>
+                      </TableCell>
+                      <TableCell align="right" sx={{ display: { xs: 'none', md: 'table-cell' } }}>
+                        <Typography sx={{ fontFamily: MONO, fontSize: 13, color: G.textSub }}>
+                          {(editTotals ? editTotals.gram : Number(item.weightGram) || 0).toFixed(2)}
+                        </Typography>
+                      </TableCell>
+                      <TableCell align="right">
+                        <TextField size="small" name="amount" type="number"
+                          value={form.amount || ''} onChange={handleChange} fullWidth />
+                      </TableCell>
                       <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>
                         <TextField size="small" name="remark"
                           value={form.remark || ''} onChange={handleChange} fullWidth />
@@ -490,6 +551,8 @@ export default function BarGoldList() {
                         <Typography sx={{ fontFamily: MONO, fontSize: 13, fontWeight: 600, color: G.brass }}>
                           {item.weightBaht?.toFixed(2)}
                         </Typography>
+                        <ItemLine items={item.items} color={G.textMuted} />
+                        <PickupChip status={item.pickup_status} />
                       </TableCell>
                       <TableCell align="right" sx={{ display: { xs: 'none', md: 'table-cell' } }}>
                         <Typography sx={{ fontFamily: MONO, fontSize: 13, color: G.textSub }}>
@@ -669,6 +732,30 @@ export default function BarGoldList() {
       <StrReportDialog open={!!strTx} onClose={() => setStrTx(null)} tx={strTx}
         existing={strTx ? strMap.get(strTx.id) ?? [] : []} initialExtra={strInitial} notify={notify}
         onCreated={(rec) => setStrMap(m => new Map(m).set(rec.entity_id, [...(m.get(rec.entity_id) ?? []), rec]))} />
+
+      {/* 🪙 แก้รายการแท่งของบิล */}
+      <Dialog open={linesOpen} onClose={() => setLinesOpen(false)} maxWidth="md" fullWidth
+        PaperProps={{ sx: { borderRadius: 3, bgcolor: G.paper, border: `1px solid ${G.border}` } }}>
+        <DialogTitle sx={{ color: G.text, fontWeight: 600 }}>แก้รายการแท่ง</DialogTitle>
+        <DialogContent dividers>
+          {editingItem && (editingItem.items || []).length === 0 && (
+            <Alert severity="info" sx={{ mb: 2 }}>
+              บิลนี้เป็นบิลเก่าที่ไม่ได้แยกขนาด (น้ำหนักเดิม {editingItem.weightBaht} บาท) — ถ้าใส่รายการแท่ง บิลจะเริ่มมีผลกับสต๊อก
+            </Alert>
+          )}
+          <BarLinesEditor sizes={sizes} value={draftLines} onChange={setDraftLines} allowOther
+            stock={stock} warnOverStock={editingItem?.mode === "buy" && hasOpening} heldByThisBill={heldByEditing} />
+        </DialogContent>
+        <DialogActions sx={{ px: 3, pb: 2, gap: 1 }}>
+          <Button onClick={() => setLinesOpen(false)}
+            sx={{ color: G.textSub, border: `1px solid ${G.border}`, borderRadius: '8px' }}>ยกเลิก</Button>
+          <Button disabled={toApiLines(draftLines).length === 0}
+            onClick={() => { setEditLines(draftLines); setLinesOpen(false); }}
+            sx={{ bgcolor: G.accent, color: '#fff', borderRadius: '8px', '&:hover': { bgcolor: alpha(G.accent, 0.85) } }}>
+            ใช้รายการนี้
+          </Button>
+        </DialogActions>
+      </Dialog>
 
       <Snackbar open={snackbar.open} autoHideDuration={snackbar.severity === 'success' ? 3000 : 7000} onClose={handleClose}
         anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}>
