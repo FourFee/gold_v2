@@ -69,6 +69,9 @@ const fmt = (n: number | null | undefined, d = 2) =>
 
 const unitOf = (p: Port) => (p === "965" ? "บาท" : "กรัม");
 
+// แท่งเล็กที่เว็บไม่มีให้เบิก → ไม่แสดงในแท็บเบิกแท่ง (ยังขาย/นับสต๊อกได้ตามปกติในหน้าอื่น)
+const NOT_WITHDRAWABLE = ["g0_3", "g0_6", "g1", "s0_5"];   // 0.3 ก., 0.6 ก., 1 ก., ครึ่งสลึง
+
 export default function WebPortPage() {
   const G = makeG(useTheme());
   const navigate = useNavigate();
@@ -124,6 +127,7 @@ export default function WebPortPage() {
     if (t === "melt") setPort("9999");      // หลอมเติมได้เฉพาะพอร์ต 99.99%
   };
 
+  const withdrawSizes = useMemo(() => sizes.filter((s) => !NOT_WITHDRAWABLE.includes(s.code)), [sizes]);
   const totals = useMemo(() => selectionTotals(sel, sizes), [sel, sizes]);
   const w = parseFloat(weight);
   const amt = parseFloat(amount);
@@ -269,7 +273,7 @@ export default function WebPortPage() {
 
       <Grid container spacing={3}>
         {/* ── ฟอร์ม ── */}
-        <Grid item xs={12} md={5}>
+        <Grid item xs={12}>
           <Paper elevation={0} sx={{ ...paperSx, overflow: "hidden" }}>
             <Tabs value={type} onChange={(_, v) => changeType(v)} variant="scrollable" scrollButtons="auto"
               sx={{ borderBottom: `1px solid ${G.border}`, px: 1,
@@ -292,13 +296,14 @@ export default function WebPortPage() {
                     <MenuItem value="965">96.5% (บาท)</MenuItem>
                     <MenuItem value="9999">99.99% (กรัม)</MenuItem>
                   </TextField>
-                  <TextField label="วันที่ (เว้นว่าง = ตอนนี้)" type="datetime-local" size="small" fullWidth sx={fieldSx}
+                  <TextField label="วันที่ (เว้นว่าง = ตอนนี้)" type="datetime-local" size="small"
+                    sx={{ ...fieldSx, width: { xs: "100%", sm: 260 } }}
                     value={date} onChange={(e) => setDate(e.target.value)} InputLabelProps={{ shrink: true }} />
                 </Stack>
 
                 {type === "withdraw" ? (
                   <>
-                    <BarLinesEditor sizes={sizes} value={sel} onChange={setSel} allowOther={false} stock={stock} />
+                    <BarLinesEditor sizes={withdrawSizes} value={sel} onChange={setSel} allowOther={false} stock={stock} />
                     {port965Low && (
                       <Alert severity="warning" sx={{ borderRadius: "10px" }}>
                         เบิก {fmt(totals.baht, 4)} บาท มากกว่ายอดพอร์ตในระบบ ({fmt(summary?.port_965.balance_baht, 4)} บาท)
@@ -309,14 +314,15 @@ export default function WebPortPage() {
                 ) : (
                   <>
                     {type === "melt" && (
-                      <TextField label="รูปพรรณที่ส่งหลอม (กรัม)" type="number" size="small" sx={fieldSx}
+                      <TextField label="รูปพรรณที่ส่งหลอม (กรัม)" type="number" size="small"
+                        sx={{ ...fieldSx, width: { xs: "100%", sm: 436 } }}
                         value={ornamentGram} onChange={(e) => setOrnamentGram(e.target.value)} />
                     )}
                     <TextField
                       label={type === "melt" ? "99.99% ที่เว็บเติมให้ (กรัม)"
                         : type === "adjust" ? `ปรับ (${unitOf(port)}) ใส่ − เพื่อลด`
                         : `น้ำหนัก (${unitOf(port)})`}
-                      type="number" size="small" sx={fieldSx}
+                      type="number" size="small" sx={{ ...fieldSx, width: { xs: "100%", sm: 436 } }}
                       value={weight} onChange={(e) => setWeight(e.target.value)} />
                     {type === "melt" && og > 0 && w > 0 && (
                       <Box sx={{ p: 1.5, borderRadius: "10px", bgcolor: G.brassLight, border: `1px solid ${G.brassBorder}` }}>
@@ -355,8 +361,8 @@ export default function WebPortPage() {
           </Paper>
         </Grid>
 
-        {/* ── รายการ ── */}
-        <Grid item xs={12} md={7}>
+        {/* ── รายการ (อยู่ใต้ฟอร์ม) ── */}
+        <Grid item xs={12}>
           <Stack direction="row" justifyContent="space-between" alignItems="center" mb={1} flexWrap="wrap" gap={1}>
             <Typography variant="h6" fontWeight={600} sx={{ color: G.text }}>รายการพอร์ต</Typography>
             <ToggleButtonGroup size="small" value={period} exclusive onChange={(_, v) => v && setPeriod(v)}
