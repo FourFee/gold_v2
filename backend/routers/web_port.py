@@ -88,11 +88,14 @@ def _apply(db: Session, tx: PortTx, data: PortTxIn) -> None:
         tx.weight = float(data.weight)
     else:
         tx.weight = SIGN[data.type] * abs(float(data.weight))
-    # ยอดเงิน: ใส่มาเอง หรือคำนวณจาก น้ำหนัก × ราคา
+    # ยอดเงิน + ราคาต่อหน่วย: กรอกยอดเงินรวม → ราคาต่อหน่วย = ยอดเงิน ÷ น้ำหนัก (คำนวณให้)
+    #   (ถ้าส่งมาแค่ราคาต่อหน่วย ก็คำนวณยอดเงินให้แทน)
+    w = abs(tx.weight or 0.0)
     if data.amount is not None:
         tx.amount = data.amount
+        tx.price_per_unit = round(data.amount / w, 2) if w > 0 else data.price_per_unit
     elif data.price_per_unit is not None and data.type in ("buy", "sell"):
-        tx.amount = round(abs(tx.weight) * data.price_per_unit, 2)
+        tx.amount = round(w * data.price_per_unit, 2)
     else:
         tx.amount = None
 

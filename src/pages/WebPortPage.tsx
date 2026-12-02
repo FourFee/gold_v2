@@ -90,7 +90,6 @@ export default function WebPortPage() {
   const [port, setPort] = useState<Port>("965");
   const [date, setDate] = useState("");
   const [weight, setWeight] = useState("");
-  const [price, setPrice] = useState("");
   const [amount, setAmount] = useState("");
   const [ornamentGram, setOrnamentGram] = useState("");
   const [refNo, setRefNo] = useState("");
@@ -127,12 +126,13 @@ export default function WebPortPage() {
 
   const totals = useMemo(() => selectionTotals(sel, sizes), [sel, sizes]);
   const w = parseFloat(weight);
-  const p = parseFloat(price);
+  const amt = parseFloat(amount);
+  // ราคาต่อหน่วย = ยอดเงินรวม ÷ น้ำหนัก (คำนวณให้ ไม่ต้องกรอก)
+  const unitPrice = (type === "buy" || type === "sell") && w > 0 && amt > 0 ? amt / w : null;
   const og = parseFloat(ornamentGram);
-  const autoAmount = (type === "buy" || type === "sell") && w > 0 && p > 0 ? w * p : null;
 
   const resetForm = () => {
-    setWeight(""); setPrice(""); setAmount(""); setOrnamentGram("");
+    setWeight(""); setAmount(""); setOrnamentGram("");
     setRefNo(""); setNote(""); setSel(emptySelection()); setDate("");
   };
 
@@ -153,8 +153,7 @@ export default function WebPortPage() {
         port, type,
         date: date ? dayjs(date).toISOString() : undefined,
         weight: type === "withdraw" ? undefined : w,
-        price_per_unit: p > 0 ? p : undefined,
-        amount: amount ? parseFloat(amount) : undefined,
+        amount: amt > 0 ? amt : undefined,
         ornament_gram: type === "melt" ? og : undefined,
         ref_no: refNo, note,
         lines: type === "withdraw" ? toApiLines(sel) : undefined,
@@ -329,12 +328,11 @@ export default function WebPortPage() {
                     )}
                     {(type === "buy" || type === "sell") && (
                       <Stack direction={{ xs: "column", sm: "row" }} spacing={2}>
-                        <TextField label={`ราคาต่อ${unitOf(port)}`} type="number" size="small" fullWidth sx={fieldSx}
-                          value={price} onChange={(e) => setPrice(e.target.value)} />
                         <TextField label="ยอดเงินรวม (บาท)" type="number" size="small" fullWidth sx={fieldSx}
-                          value={amount} onChange={(e) => setAmount(e.target.value)}
-                          placeholder={autoAmount ? fmt(autoAmount) : ""}
-                          helperText={!amount && autoAmount ? `คำนวณให้ ${fmt(autoAmount)} ฿` : " "} />
+                          value={amount} onChange={(e) => setAmount(e.target.value)} />
+                        <TextField label={`ราคาต่อ${unitOf(port)} — คำนวณอัตโนมัติ`} size="small" fullWidth disabled
+                          sx={{ ...fieldSx, "& .MuiInputBase-input.Mui-disabled": { WebkitTextFillColor: G.accent, fontFamily: MONO, fontWeight: 700 } }}
+                          value={unitPrice ? fmt(unitPrice) : ""} placeholder="ยอดเงิน ÷ น้ำหนัก" />
                       </Stack>
                     )}
                   </>
