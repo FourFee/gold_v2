@@ -27,6 +27,10 @@ _ADDED_COLUMNS = {
     "bar_size": {
         "enforce_stock": "BOOLEAN NOT NULL DEFAULT 1",
     },
+    # 🌐 แท่งที่เบิกจากพอร์ตเว็บ
+    "bar_stock_move": {
+        "port_tx_id": "INTEGER",
+    },
 }
 
 

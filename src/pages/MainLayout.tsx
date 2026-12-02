@@ -11,15 +11,14 @@ import HandshakeOutlinedIcon    from "@mui/icons-material/HandshakeOutlined";
 import ViewListOutlinedIcon     from "@mui/icons-material/ViewListOutlined";
 import DiamondOutlinedIcon      from "@mui/icons-material/DiamondOutlined";
 import ReceiptLongOutlinedIcon  from "@mui/icons-material/ReceiptLongOutlined";
-import SwapHorizOutlinedIcon    from "@mui/icons-material/SwapHorizOutlined";
 import DashboardOutlinedIcon    from "@mui/icons-material/DashboardOutlined";
 import FormatListBulletedIcon   from "@mui/icons-material/FormatListBulleted";
-import HistoryIcon              from "@mui/icons-material/History";
 import LocalShippingOutlinedIcon from "@mui/icons-material/LocalShippingOutlined";
 import StorefrontOutlinedIcon   from "@mui/icons-material/StorefrontOutlined";
 import FactCheckOutlinedIcon    from "@mui/icons-material/FactCheckOutlined";
 import Inventory2OutlinedIcon   from "@mui/icons-material/Inventory2Outlined";
 import PendingActionsOutlinedIcon from "@mui/icons-material/PendingActionsOutlined";
+import PublicOutlinedIcon from "@mui/icons-material/PublicOutlined";
 import { ColorModeContext } from "../layout/ThemeContext";
 import { makeG } from "../utils/dashboardTokens";
 import GlobalSearch from "../components/GlobalSearch";
@@ -42,9 +41,9 @@ const NAV = [
       { label: 'ทองรูปพรรณ',       path: '/ornament',                Icon: DiamondOutlinedIcon     },
       { label: 'ธุรกรรมทองทั้งหมด', path: '/all-transactions-create', Icon: ReceiptLongOutlinedIcon },
       { label: 'จำนำทอง',           path: '/pawn',                    Icon: HandshakeOutlinedIcon   },
-      { label: 'แลกเปลี่ยนทองแท่ง', path: '/bar-gold-exchange',       Icon: SwapHorizOutlinedIcon   },
       { label: 'สต๊อกทองแท่ง',      path: '/bar-stock',               Icon: Inventory2OutlinedIcon  },
       { label: 'ค้างส่งทองลูกค้า',   path: '/bar-pending',             Icon: PendingActionsOutlinedIcon },
+      { label: 'พอร์ตทองบนเว็บ',    path: '/web-port',                Icon: PublicOutlinedIcon },
       { label: 'หยิบทองจากร้านส่ง', path: '/wholesaler-pickup',       Icon: LocalShippingOutlinedIcon },
     ],
   },
@@ -56,7 +55,6 @@ const NAV = [
       { label: 'รายการธุรกรรม',       path: '/all-transactions-list',   Icon: FormatListBulletedIcon  },
       { label: 'รายการจำนำ',          path: '/pawn-list',               Icon: FormatListBulletedIcon  },
       { label: 'รายการหยิบจากร้านส่ง', path: '/wholesaler-pickup-list', Icon: StorefrontOutlinedIcon },
-      { label: 'ประวัติแลกเปลี่ยน',  path: '/bar-gold-exchange-history', Icon: HistoryIcon            },
     ],
   },
   {

@@ -8,7 +8,7 @@ from fastapi import HTTPException
 from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
-from models import BarGold, BarSize, BarStockMove, WholesalerPickup
+from models import BarGold, BarSize, BarStockMove, PortTx, WholesalerPickup
 
 # ทองแท่ง 96.5%: 1 บาท = 15.244 กรัม
 BAR_BAHT_TO_GRAM = 15.244
@@ -40,6 +40,7 @@ SOURCE_LABELS = {
     "sell_out": "ขายออก",
     "exchange": "แลกเป็นรูปพรรณ",
     "wholesaler": "แลกกับร้านส่ง",
+    "web_withdraw": "เบิกจากพอร์ตเว็บ",
     "opening": "ยอดยกมา (นับครั้งแรก)",
     "adjust": "ปรับยอดจากการนับ",
 }
@@ -67,7 +68,8 @@ def seed_sizes(db: Session) -> None:
 
 
 # เจ้าของรายการเคลื่อนไหว: บิลทองแท่ง หรือ การหยิบทองจากร้านส่ง
-OWNER_COLS = {"bar_gold": BarStockMove.bar_gold_id, "pickup": BarStockMove.wholesaler_pickup_id}
+OWNER_COLS = {"bar_gold": BarStockMove.bar_gold_id, "pickup": BarStockMove.wholesaler_pickup_id,
+              "port": BarStockMove.port_tx_id}
 
 
 def stock_by_size(db: Session, exclude_bar_gold_id: Optional[int] = None,
@@ -285,3 +287,43 @@ def stock_summary(db: Session) -> dict:
         "total_gram": round(total_gram, 3),
         "total_baht": round(total_gram / BAR_BAHT_TO_GRAM, 4),
     }
+
+
+# ── 🌐 เบิกแท่งจากพอร์ตเว็บ 96.5% เข้าตู้ ─────────────────────────────────
+def apply_withdraw_lines(db: Session, tx: PortTx, lines: Iterable) -> float:
+    """บันทึกแท่งที่เบิกจากเว็บเข้าตู้ (แทนของเดิม) คืนน้ำหนักรวมเป็นบาท
+
+    รับเฉพาะขนาดมาตรฐาน — ต้องเรียกหลัง db.flush() ให้ tx.id มีค่า (ไม่ commit)
+    """
+    lines = list(lines)
+    if not lines:
+        raise HTTPException(status_code=400, detail="ต้องเลือกแท่งที่เบิกอย่างน้อย 1 แท่ง")
+    sizes = _sizes(db)
+    new_delta: Dict[int, int] = defaultdict(int)
+    for ln in lines:
+        if ln.size_id is None:
+            raise HTTPException(status_code=400, detail="แท่งที่เบิกต้องเป็นขนาดมาตรฐาน (ไม่รับ 'อื่นๆ')")
+        if ln.size_id not in sizes:
+            raise HTTPException(status_code=400, detail=f"ไม่พบขนาดแท่ง id={ln.size_id}")
+        new_delta[ln.size_id] += ln.qty
+    # แก้รายการเบิกให้จำนวนน้อยลง = เอาแท่งออกจากตู้ → ต้องไม่ทำให้ติดลบ
+    _check_not_negative(db, sizes, new_delta, tx.id, owner="port")
+    _delete_moves(db, tx.id, owner="port")
+
+    total_gram = 0.0
+    for ln in lines:
+        gram = sizes[ln.size_id].weight_gram * ln.qty
+        db.add(BarStockMove(date=tx.date, port_tx_id=tx.id, size_id=ln.size_id,
+                            qty=ln.qty, weight_gram=round(gram, 4), source="web_withdraw"))
+        total_gram += gram
+    return round(total_gram / BAR_BAHT_TO_GRAM, 4)
+
+
+def remove_port_moves(db: Session, tx: PortTx) -> None:
+    """ลบรายการเบิก → เอาแท่งออกจากตู้ (เช็กไม่ให้ติดลบ)"""
+    _check_not_negative(db, _sizes(db), {}, tx.id, owner="port")
+    _delete_moves(db, tx.id, owner="port")
+
+
+def items_for_port(db: Session, tx_ids: List[int]) -> Dict[int, list]:
+    return items_for_bills(db, tx_ids, owner="port")

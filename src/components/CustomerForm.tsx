@@ -1,5 +1,7 @@
 import { useMemo } from "react";
 import { Grid, TextField, Button, Stack } from "@mui/material";
+import { useTheme } from "@mui/material/styles";
+import { makeG } from "../utils/dashboardTokens";
 import { validateThaiId } from "../utils/validateThaiId";
 
 export interface CustomerFields {
@@ -19,7 +21,20 @@ interface Props {
   actionButtons?: React.ReactNode;
 }
 
-export default function CustomerForm({ values, onChange, onReadCard, onClear, inputSx, actionButtons }: Props) {
+export default function CustomerForm({ values, onChange, onReadCard, onClear, inputSx: inputSxProp, actionButtons }: Props) {
+  const G = makeG(useTheme());
+  // ค่าเริ่มต้น = สไตล์เดียวกับหน้าซื้อขายทองแท่ง (ช่องมุมโค้ง ขอบครีม โฟกัสสีน้ำเงิน)
+  const inputSx = inputSxProp ?? {
+    '& .MuiOutlinedInput-root': {
+      borderRadius: '10px',
+      '& fieldset': { borderColor: G.border },
+      '&:hover fieldset': { borderColor: G.accent },
+      '&.Mui-focused fieldset': { borderColor: G.accent },
+    },
+    '& .MuiInputLabel-root.Mui-focused': { color: G.accent },
+  };
+  const btnSx = { borderRadius: '10px', borderColor: G.border, color: G.textSub, minHeight: 44 };
+
   const idcardError = useMemo(() => {
     const v = values.idcard.trim();
     if (/^\d{13}$/.test(v) && !validateThaiId(v)) return "เลขบัตรประชาชนไม่ถูกต้อง";
@@ -30,11 +45,13 @@ export default function CustomerForm({ values, onChange, onReadCard, onClear, in
     <>
       {actionButtons ?? (
         <Grid item xs={12}>
-          <Stack direction="row" spacing={2} justifyContent="center">
-            <Button variant="outlined" color="secondary" onClick={onReadCard}>
+          <Stack direction="row" spacing={1.5}>
+            <Button variant="outlined" onClick={onReadCard}
+              sx={{ ...btnSx, '&:hover': { borderColor: G.accent, color: G.accent } }}>
               📥 อ่านบัตรประชาชน
             </Button>
-            <Button variant="outlined" color="warning" onClick={onClear}>
+            <Button variant="outlined" onClick={onClear}
+              sx={{ ...btnSx, '&:hover': { borderColor: G.danger, color: G.danger } }}>
               🧹 เคลียร์ฟอร์ม
             </Button>
           </Stack>

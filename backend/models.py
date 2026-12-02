@@ -76,6 +76,7 @@ class BarStockMove(Base):
     date = Column(DateTime, default=lambda: datetime.now(timezone.utc), index=True)
     bar_gold_id = Column(Integer, ForeignKey("bar_gold.id"), nullable=True, index=True)
     wholesaler_pickup_id = Column(Integer, ForeignKey("wholesaler_pickups.id"), nullable=True, index=True)  # แท่งที่เอาไปแลกกับร้านส่ง
+    port_tx_id = Column(Integer, ForeignKey("port_tx.id"), nullable=True, index=True)  # 🌐 แท่งที่เบิกจากพอร์ตเว็บ
     size_id = Column(Integer, ForeignKey("bar_size.id"), nullable=True, index=True)
     qty = Column(Integer, nullable=False)            # + เข้า / − ออก (จำนวนแท่ง)
     weight_gram = Column(Float, nullable=False)      # น้ำหนักรวมของแถวนี้ (ค่าบวกเสมอ)
@@ -198,3 +199,29 @@ class AuditLog(Base):
     entity_id = Column(Integer, index=True, nullable=True)
     changes = Column(String, default="")           # JSON string: {"before": {...}, "after": {...}}
 
+
+# ======================================================================
+# 🌐 พอร์ตทองบนเว็บ (96.5% นับเป็นบาท / 99.99% นับเป็นกรัม)
+# ======================================================================
+class PortTx(Base):
+    """1 แถว = 1 รายการเคลื่อนไหวของพอร์ตบนเว็บ
+
+    port: "965"  → หน่วยบาททองคำ 96.5%
+          "9999" → หน่วยกรัม 99.99%
+    type: buy (ซื้อบนเว็บ) | sell (ขายบนเว็บ) | withdraw (เบิกแท่งเข้าตู้)
+          | melt (หลอมรูปพรรณ → เติมพอร์ต 99.99) | adjust (ปรับยอดให้ตรงเว็บ)
+    weight: มีเครื่องหมาย (+ เข้าพอร์ต / − ออกจากพอร์ต) ในหน่วยของพอร์ตนั้น
+    ยอดพอร์ต = SUM(weight) ของพอร์ตนั้น
+    """
+    __tablename__ = "port_tx"
+    id = Column(Integer, primary_key=True, index=True)
+    date = Column(DateTime, default=lambda: datetime.now(timezone.utc), index=True)
+    port = Column(String(10), nullable=False, index=True)
+    type = Column(String(20), nullable=False, index=True)
+    weight = Column(Float, nullable=False)
+    price_per_unit = Column(Float, nullable=True)   # ราคาต่อบาท (965) หรือต่อกรัม (9999)
+    amount = Column(Float, nullable=True)           # ยอดเงินรวม (ซื้อ/ขาย)
+    ornament_gram = Column(Float, nullable=True)    # หลอม: น้ำหนักรูปพรรณที่ส่งหลอม (กรัม)
+    ref_no = Column(String, default="")             # เลขอ้างอิงบนเว็บ
+    note = Column(String, default="")
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))

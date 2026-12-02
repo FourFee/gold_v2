@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, Query, HTTPException
 from sqlalchemy.orm import Session
 from sqlalchemy import func, and_
 from database import get_db
-from models import BarGold, AllGoldTransaction, OrnamentGold
+from models import BarGold, AllGoldTransaction
 from bar_stock_service import stock_summary
 from datetime import datetime, timedelta, timezone
 from collections import defaultdict
@@ -159,11 +159,6 @@ def get_summary(
         BarGold.date <= end_date_obj
     ).all()
 
-    orn_transactions_period = db.query(OrnamentGold).filter(
-        OrnamentGold.date >= start_date_obj,
-        OrnamentGold.date <= end_date_obj
-    ).all()
-
     # ✅ แก้ไข: เพิ่มการคำนวณ diamondBuyIn และ diamondSellOut
     sell_out_total = sum(t.sellOut or 0.0 for t in all_transactions_period)
     exchange_total = sum(t.exchange or 0.0 for t in all_transactions_period)
@@ -194,12 +189,15 @@ def get_summary(
     avg_bar_buy_price_per_gram = bar_buy_amount / bar_buy_total_weight if bar_buy_total_weight > 0 else 0.0
     avg_bar_sell_price_per_gram = bar_sell_amount / bar_sell_total_weight if bar_sell_total_weight > 0 else 0.0
 
-    orn_buy_txns  = [t for t in orn_transactions_period if t.mode == "sell"]
-    orn_sell_txns = [t for t in orn_transactions_period if t.mode == "buy"]
-    orn_buy_weight  = sum(t.weight or 0.0 for t in orn_buy_txns)
-    orn_sell_weight = sum(t.weight or 0.0 for t in orn_sell_txns)
-    orn_buy_amount  = sum(t.amount or 0.0 for t in orn_buy_txns)
-    orn_sell_amount = sum(t.amount or 0.0 for t in orn_sell_txns)
+    # 💍 ราคาเฉลี่ยทองรูปพรรณ: นับจาก "ธุรกรรมทองทั้งหมด" (สรุปยอดรายวัน) เท่านั้น
+    #    ไม่ใช้ตารางหน้าทองรูปพรรณ เพราะหน้านั้นลงลูกค้าไม่ครบทุกคน
+    #    ใช้เฉพาะวันที่กรอกทั้งกรัมและยอดเงิน — วันที่มีอย่างใดอย่างหนึ่งจะทำให้ราคาเฉลี่ยเพี้ยน
+    orn_buy_rows  = [t for t in all_transactions_period if (t.buyIn or 0) > 0 and (t.buyInAmount or 0) > 0]
+    orn_sell_rows = [t for t in all_transactions_period if (t.sellOut or 0) > 0 and (t.sellOutAmount or 0) > 0]
+    orn_buy_weight  = sum(t.buyIn for t in orn_buy_rows)
+    orn_sell_weight = sum(t.sellOut for t in orn_sell_rows)
+    orn_buy_amount  = sum(t.buyInAmount for t in orn_buy_rows)
+    orn_sell_amount = sum(t.sellOutAmount for t in orn_sell_rows)
     BAHT_TO_GRAM_ORN = 15.2
     avg_orn_buy_price_per_baht  = (orn_buy_amount  / (orn_buy_weight  / BAHT_TO_GRAM_ORN)) if orn_buy_weight  > 0 else 0.0
     avg_orn_sell_price_per_baht = (orn_sell_amount / (orn_sell_weight / BAHT_TO_GRAM_ORN)) if orn_sell_weight > 0 else 0.0

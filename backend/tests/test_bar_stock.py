@@ -20,7 +20,7 @@ from sqlalchemy.orm import sessionmaker
 import database
 from models import Base, BarGold
 from bar_stock_service import seed_sizes
-from routers import bar_gold, bar_gold_exchange, bar_stock, dashboard, wholesaler
+from routers import bar_gold, bar_stock, dashboard, wholesaler
 from audit import install_listeners
 
 install_listeners()   # ทดสอบพร้อม audit log เหมือนเซิร์ฟเวอร์จริง
@@ -42,7 +42,7 @@ def client():
             db.close()
 
     app = FastAPI()
-    for r in (bar_gold, bar_gold_exchange, bar_stock, dashboard, wholesaler):
+    for r in (bar_gold, bar_stock, dashboard, wholesaler):
         app.include_router(r.router)
     app.dependency_overrides[database.get_db] = _get_db
     c = TestClient(app)
@@ -179,20 +179,6 @@ def test_delete_returns_stock(client):
     assert qty(client, "5 บาท") == 2
 
 
-def test_exchange_any_size_and_no_other(client):
-    s1 = sid(client, "1 สลึง")
-    client.post("/bar-gold/create", json=bill("sell", [{"size_id": s1, "qty": 4}]))
-    r = client.post("/bar-gold-exchange", json={"customerName": "สมชาย ใจดี",
-                                                "lines": [{"size_id": s1, "qty": 2}]})
-    assert r.status_code == 200, r.text          # เดิมต้อง >= 5 บาท — ยกเลิกแล้ว
-    assert r.json()["weightBaht"] == pytest.approx(0.5)
-    assert qty(client, "1 สลึง") == 2
-    hist = client.get("/bar-gold-exchange-history").json()
-    assert hist[0]["items"][0]["label"] == "1 สลึง"
-    # ลบรายการแลก → คืนสต๊อก
-    client.delete(f"/bar-gold-exchange/delete/{r.json()['id']}")
-    assert qty(client, "1 สลึง") == 4
-
 
 def test_list_includes_items_and_old_bills(client):
     # บิลเก่าก่อนแยกขนาด (ไม่มีรายการแท่ง) ต้องยังแสดงได้
@@ -216,19 +202,6 @@ def test_moves_history(client):
     assert {m["source"] for m in moves} == {"buy_in", "opening"}
     assert any(m["customer"] == "สมชาย ใจดี" for m in moves)
 
-
-def test_exchange_update_name_and_lines(client):
-    b1, b2 = sid(client, "1 บาท"), sid(client, "2 บาท")
-    client.post("/bar-gold/create", json=bill("sell", [{"size_id": b1, "qty": 3}, {"size_id": b2, "qty": 1}]))
-    ex = client.post("/bar-gold-exchange", json={"customerName": "ก ข", "lines": [{"size_id": b1, "qty": 1}]}).json()
-    r = client.put(f"/bar-gold-exchange/update/{ex['id']}", json={
-        "customerName": "สมศรี มีทอง", "date": "2026-11-20T05:00:00Z",
-        "lines": [{"size_id": b2, "qty": 1}]})
-    assert r.status_code == 200, r.text
-    j = r.json()
-    assert (j["firstname"], j["lastname"]) == ("สมศรี", "มีทอง")
-    assert j["weightBaht"] == pytest.approx(2.0)
-    assert qty(client, "1 บาท") == 3 and qty(client, "2 บาท") == 0
 
 
 def test_audit_log_records_stock_moves(client):
@@ -347,15 +320,13 @@ def test_small_sizes_can_oversell_after_opening_but_big_blocked(client):
     assert summary["1 สลึง"]["enforce_stock"] is False and summary["1 บาท"]["enforce_stock"] is True
 
 
-def test_soft_pickup_and_exchange_allowed_over_stock(client):
+def test_soft_pickup_allowed_over_stock(client):
     s2 = sid(client, "2 สลึง")
     client.post("/bar-stock/count", json={"counts": [{"size_id": s2, "qty": 0}]})
     r = client.post("/wholesaler-pickup/create", json={
         "wholesaler_id": _ws(client), "weight_baht": 1, "bar_lines": [{"size_id": s2, "qty": 2}]})
     assert r.status_code == 200, r.text
-    r = client.post("/bar-gold-exchange", json={"customerName": "ทดสอบ ระบบ", "lines": [{"size_id": s2, "qty": 1}]})
-    assert r.status_code == 200, r.text
-    assert qty(client, "2 สลึง") == -3
+    assert qty(client, "2 สลึง") == -2
 
 
 
