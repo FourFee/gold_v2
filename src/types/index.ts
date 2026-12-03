@@ -58,6 +58,9 @@ export interface SummaryData {
   avg_bar_buy_price_per_gram: number; avg_bar_sell_price_per_gram: number;
   bar_profit: number;
   avg_orn_buy_price_per_baht: number; avg_orn_sell_price_per_baht: number;
+  // 🪙 ต้นทุนทองแท่ง = ซื้อบนเว็บ + รับซื้อลูกค้า
+  web_buy_baht?: number; web_buy_amount?: number; avg_web_buy_price_per_baht?: number;
+  bar_cost_per_baht?: number; bar_cost_source?: 'period' | 'port' | 'none'; bar_real_profit?: number;
 }
 
 export interface CalcResult {

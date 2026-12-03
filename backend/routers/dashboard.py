@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, Query, HTTPException
 from sqlalchemy.orm import Session
 from sqlalchemy import func, and_
 from database import get_db
-from models import BarGold, AllGoldTransaction
+from models import BarGold, AllGoldTransaction, PortTx
 from bar_stock_service import stock_summary
 from datetime import datetime, timedelta, timezone
 from collections import defaultdict
@@ -189,6 +189,27 @@ def get_summary(
     avg_bar_buy_price_per_gram = bar_buy_amount / bar_buy_total_weight if bar_buy_total_weight > 0 else 0.0
     avg_bar_sell_price_per_gram = bar_sell_amount / bar_sell_total_weight if bar_sell_total_weight > 0 else 0.0
 
+    # 🪙 ต้นทุนทองแท่ง = ทองที่ร้านได้มาในช่วงนี้ทั้ง 2 ทาง (ซื้อบนเว็บ 96.5% + รับซื้อจากลูกค้า)
+    #    ต้นทุนเฉลี่ยต่อบาท = เงินที่จ่ายรวม ÷ น้ำหนักรวม
+    #    ช่วงนี้ไม่มีการซื้อเลย → ใช้ต้นทุนเฉลี่ยของทองที่ยังอยู่ในพอร์ตเว็บแทน
+    web_buys = db.query(PortTx).filter(
+        PortTx.port == "965", PortTx.type == "buy",
+        PortTx.date >= start_date_obj, PortTx.date <= end_date_obj,
+    ).all()
+    web_buy_baht = sum(abs(t.weight or 0.0) for t in web_buys if (t.amount or 0) > 0)
+    web_buy_amount = sum(t.amount or 0.0 for t in web_buys if (t.amount or 0) > 0)
+    avg_web_buy_price_per_baht = web_buy_amount / web_buy_baht if web_buy_baht > 0 else 0.0
+    cost_baht = web_buy_baht + total_bar_buy_baht
+    if cost_baht > 0:
+        bar_cost_per_baht = (web_buy_amount + bar_buy_amount) / cost_baht
+        bar_cost_source = "period"
+    else:
+        from routers.web_port import _avg_cost
+        bar_cost_per_baht = _avg_cost(db, "965") or 0.0
+        bar_cost_source = "port" if bar_cost_per_baht else "none"
+    bar_real_profit = (avg_bar_sell_price_per_baht - bar_cost_per_baht) * total_bar_sell_baht \
+        if (total_bar_sell_baht > 0 and bar_cost_per_baht > 0) else 0.0
+
     # 💍 ราคาเฉลี่ยทองรูปพรรณ: นับจาก "ธุรกรรมทองทั้งหมด" (สรุปยอดรายวัน) เท่านั้น
     #    ไม่ใช้ตารางหน้าทองรูปพรรณ เพราะหน้านั้นลงลูกค้าไม่ครบทุกคน
     #    ใช้เฉพาะวันที่กรอกทั้งกรัมและยอดเงิน — วันที่มีอย่างใดอย่างหนึ่งจะทำให้ราคาเฉลี่ยเพี้ยน
@@ -235,6 +256,13 @@ def get_summary(
         "avg_bar_buy_price_per_gram": avg_bar_buy_price_per_gram,  # ราคาเฉลี่ยต่อกรัม (ซื้อเข้า)
         "avg_bar_sell_price_per_gram": avg_bar_sell_price_per_gram,  # ราคาเฉลี่ยต่อกรัม (ขายออก)
         "bar_profit": bar_sell_amount - bar_buy_amount,
+        # 🪙 ต้นทุนทองแท่ง (เว็บ + รับซื้อลูกค้า) และกำไรจริง
+        "web_buy_baht": web_buy_baht,
+        "web_buy_amount": web_buy_amount,
+        "avg_web_buy_price_per_baht": avg_web_buy_price_per_baht,
+        "bar_cost_per_baht": bar_cost_per_baht,
+        "bar_cost_source": bar_cost_source,      # period = จากการซื้อในช่วงนี้, port = ต้นทุนพอร์ตเว็บ, none = ไม่มีข้อมูล
+        "bar_real_profit": bar_real_profit,
         "avg_orn_buy_price_per_baht":  avg_orn_buy_price_per_baht,
         "avg_orn_sell_price_per_baht": avg_orn_sell_price_per_baht,
     }

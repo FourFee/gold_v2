@@ -306,9 +306,11 @@ export default function Dashboard() {
                   {(() => {
                     const sellBaht   = (summary?.bar_sell || 0) / GOLD_BAHT_TO_GRAM_BAR;
                     const avgSell    = summary?.avg_bar_sell_price_per_baht || 0;
-                    const avgBuy     = summary?.avg_bar_buy_price_per_baht  || 0;
-                    const barProfit  = (avgSell - avgBuy) * sellBaht;
-                    const barMargin  = avgSell > 0 ? ((avgSell - avgBuy) / avgSell * 100) : 0;
+                    // ต้นทุน/บาท = (ซื้อบนเว็บ + รับซื้อลูกค้า) ÷ น้ำหนัก — ไม่มีการซื้อในช่วงนี้ใช้ต้นทุนพอร์ตเว็บ
+                    const avgBuy     = summary?.bar_cost_per_baht || summary?.avg_bar_buy_price_per_baht || 0;
+                    const barProfit  = avgSell > 0 && avgBuy > 0 ? (avgSell - avgBuy) * sellBaht : 0;
+                    const barMargin  = avgSell > 0 && avgBuy > 0 ? ((avgSell - avgBuy) / avgSell * 100) : 0;
+                    const costNote   = summary?.bar_cost_source === 'port' ? ' (ต้นทุนพอร์ตเว็บ)' : '';
                     const profitPos  = barProfit >= 0;
                     return (<>
                   <Typography component="h1"
@@ -326,7 +328,8 @@ export default function Dashboard() {
                   </Typography>
                   <Box sx={{ display: 'flex', gap: 2, flexWrap: 'wrap', fontSize: 12.5, color: G.textMuted, mb: 2 }}>
                     {[
-                      { label: `สเปรด ฿${fmt(avgSell - avgBuy)}/บาท` },
+                      { label: `ต้นทุน ฿${avgBuy > 0 ? fmt(avgBuy) : '-'}/บาท${costNote}` },
+                      { label: `สเปรด ฿${avgBuy > 0 ? fmt(avgSell - avgBuy) : '-'}/บาท` },
                       { label: `ขายออก ${fmtD(sellBaht)} บาทน้ำหนัก` },
                       { label: `มาร์จิน ${barMargin.toFixed(2)}%` },
                     ].map(x => (
@@ -338,13 +341,14 @@ export default function Dashboard() {
                   </Box>
 
                   {/* น้ำหนักบาท + ค่าเฉลี่ย */}
-                  <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 1.5,
+                  <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'repeat(2, 1fr)', sm: 'repeat(3, 1fr)' }, gap: 1.5,
                     pt: 2, borderTop: `1px solid ${G.border}` }}>
                     {(() => {
                       const buyBaht  = (summary?.bar_buy  || 0) / GOLD_BAHT_TO_GRAM_BAR;
                       const sellBaht = (summary?.bar_sell || 0) / GOLD_BAHT_TO_GRAM_BAR;
                       return [
-                        { label: 'ทองแท่งซื้อเข้า', val: buyBaht,  color: G.success, avgPrice: summary?.avg_bar_buy_price_per_baht  || 0 },
+                        { label: 'ซื้อจากเว็บ',     val: summary?.web_buy_baht || 0, color: G.accent, avgPrice: summary?.avg_web_buy_price_per_baht || 0 },
+                        { label: 'รับซื้อจากลูกค้า', val: buyBaht,  color: G.success, avgPrice: summary?.avg_bar_buy_price_per_baht  || 0 },
                         { label: 'ทองแท่งขายออก',   val: sellBaht, color: G.danger,  avgPrice: summary?.avg_bar_sell_price_per_baht || 0 },
                       ].map(x => (
                         <Box key={x.label} sx={{ display: 'flex', alignItems: 'center', gap: 1.25 }}>
