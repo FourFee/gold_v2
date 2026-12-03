@@ -55,6 +55,8 @@ interface Summary {
   pending_bills: number;
   pending_baht: number;
   net_965_baht: number;
+  net_all_baht?: number;
+  fine_9999_gram?: number;
   wholesaler_deposit?: { balance_965_gram: number; balance_965_baht: number; shops: number };
 }
 
@@ -286,9 +288,11 @@ export default function WebPortPage() {
             onClick={() => navigate("/bar-pending")} />
         </Grid>
         <Grid item xs={12} md={6}>
-          <StatCard label="ทอง 96.5% ของร้านสุทธิ" unit="บาท"
-            value={summary ? fmt(summary.net_965_baht, 4) : "-"}
-            sub="พอร์ต 96.5% + ตู้ (หักค้างส่งแล้ว) + ฝากไว้ที่ร้านส่ง · ไม่รวม 99.99%"
+          <StatCard label="ทองของร้านทั้งหมด (เทียบ 96.5%)" unit="บาท"
+            value={summary ? fmt(summary.net_all_baht ?? summary.net_965_baht, 4) : "-"}
+            sub={summary
+              ? `96.5% ${fmt(summary.net_965_baht, 2)} บาท (พอร์ต + ตู้ + ฝากร้านส่ง) + 99.99% ${fmt(summary.fine_9999_gram ?? 0, 2)} ก. (พอร์ต + ในมือ)`
+              : undefined}
             color={G.brass} />
         </Grid>
       </Grid>

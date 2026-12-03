@@ -30,6 +30,18 @@ def get_sortable_period_key(date: datetime, period: str):
     else: # month
         return date.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
 
+# 🌐 บิลทองแท่งเก่าที่ร้านลงชื่อตัวเองแทนการซื้อ/ขายกับเว็บ (ก่อนมีหน้าพอร์ตเว็บ)
+#    ชื่อ "จินดา" + นามสกุลว่าง/จินดา/จา/-/. หรือชื่อเว็บ Cs, Classic
+#    ซื้อเข้า = ซื้อจากเว็บ · ขายออก = ขายคืนเว็บ — แยกแค่ตอนสรุป ไม่แก้ข้อมูลและไม่กระทบสต๊อกตู้
+WEB_FIRSTNAME = "จินดา"
+WEB_LASTNAMES = {"", "-", ".", "จินดา", "จา", "cs", "classic"}
+
+
+def is_web_bill(b) -> bool:
+    return (b.firstname or "").strip() == WEB_FIRSTNAME and \
+        (b.lastname or "").strip().lower() in WEB_LASTNAMES
+
+
 @router.get("/dashboard/summary")
 def get_summary(
     period: str = Query("month"), 
@@ -51,49 +63,17 @@ def get_summary(
     # 🔴 ต้องเพิ่มเงื่อนไข default
     
     # ถ้า period=all ไม่กรองวันที่ ดึงข้อมูลทั้งหมด
-    if period == "all":
-        all_transactions_period = db.query(AllGoldTransaction).all()
-        bar_transactions_period = db.query(BarGold).all()
-
-        sell_out_total        = sum(t.sellOut or 0.0 for t in all_transactions_period)
-        exchange_total        = sum(t.exchange or 0.0 for t in all_transactions_period)
-        buy_in_total          = sum(t.buyIn or 0.0 for t in all_transactions_period)
-        expenses_total        = sum(t.expenses or 0.0 for t in all_transactions_period)
-        diamond_buy_in_total  = sum(t.diamondBuyIn or 0.0 for t in all_transactions_period)
-        diamond_sell_out_total= sum(t.diamondSellOut or 0.0 for t in all_transactions_period)
-        plated_gold_total     = sum(t.platedGold or 0.0 for t in all_transactions_period)
-        redeem_total          = sum(t.redeem or 0.0 for t in all_transactions_period)
-        interest_total        = sum(t.interest or 0.0 for t in all_transactions_period)
-        pawn_total            = sum(t.pawn or 0.0 for t in all_transactions_period)
-
-        bar_buy_transactions  = [t for t in bar_transactions_period if t.mode == "sell"]
-        bar_sell_transactions = [t for t in bar_transactions_period if t.mode == "buy"]
-        bar_buy_total_weight  = sum(t.weightBaht or 0.0 for t in bar_buy_transactions) * 15.244
-        bar_sell_total_weight = sum(t.weightBaht or 0.0 for t in bar_sell_transactions) * 15.244
-        bar_buy_amount        = sum(t.amount or 0.0 for t in bar_buy_transactions)
-        bar_sell_amount       = sum(t.amount or 0.0 for t in bar_sell_transactions)
-        total_bar_buy_baht    = sum(t.weightBaht or 0.0 for t in bar_buy_transactions)
-        total_bar_sell_baht   = sum(t.weightBaht or 0.0 for t in bar_sell_transactions)
-
-        return {
-            "sellOut": sell_out_total, "exchange": exchange_total, "buyIn": buy_in_total,
-            "bar_buy": bar_buy_total_weight, "bar_sell": bar_sell_total_weight,
-            "plated_gold": plated_gold_total,
-            "redeem": redeem_total, "interest": interest_total, "pawn": pawn_total,
-            "total_pawn_flow": redeem_total - pawn_total, "expenses": expenses_total,
-            "gold_out": exchange_total + sell_out_total,
-            "diamondBuyIn": diamond_buy_in_total, "diamondSellOut": diamond_sell_out_total,
-            "bar_buy_amount": bar_buy_amount, "bar_sell_amount": bar_sell_amount,
-            "avg_bar_buy_price_per_baht":  bar_buy_amount / total_bar_buy_baht if total_bar_buy_baht > 0 else 0.0,
-            "avg_bar_sell_price_per_baht": bar_sell_amount / total_bar_sell_baht if total_bar_sell_baht > 0 else 0.0,
-            "avg_bar_buy_price_per_gram":  bar_buy_amount / bar_buy_total_weight if bar_buy_total_weight > 0 else 0.0,
-            "avg_bar_sell_price_per_gram": bar_sell_amount / bar_sell_total_weight if bar_sell_total_weight > 0 else 0.0,
-            "bar_profit": bar_sell_amount - bar_buy_amount,
-        }
+    # period=all → ใช้ช่วงกว้างสุด แล้วคำนวณด้วยโค้ดชุดเดียวกับช่วงอื่น (ได้ต้นทุน/กำไรครบทุกช่อง)
+    all_range = period == "all"
+    if all_range:
+        start_date_obj = datetime(2000, 1, 1)
+        end_date_obj = datetime(2100, 1, 1)
 
     # จัดลำดับความสำคัญของพารามิเตอร์
     # 1. ถ้ามี start_date และ end_date จาก frontend (priority สูงสุด)
-    if start_date and end_date:
+    if all_range:
+        pass
+    elif start_date and end_date:
         start_date_obj = datetime.strptime(start_date, '%Y-%m-%d')
         end_date_obj = datetime.strptime(end_date, '%Y-%m-%d').replace(hour=23, minute=59, second=59)
     
@@ -168,8 +148,11 @@ def get_summary(
     diamond_sell_out_total = sum(t.diamondSellOut or 0.0 for t in all_transactions_period)
     
     # 📌 คำนวณยอดทองแท่งเป็นน้ำหนัก (รวมราคาด้วย)
-    bar_buy_transactions = [t for t in bar_transactions_period if t.mode == "sell"]
-    bar_sell_transactions = [t for t in bar_transactions_period if t.mode == "buy"]
+    # ลูกค้าจริงเท่านั้น — บิลชื่อร้าน (is_web_bill) ไปนับเป็นซื้อจากเว็บ / ขายคืนเว็บแทน
+    bar_buy_transactions = [t for t in bar_transactions_period if t.mode == "sell" and not is_web_bill(t)]
+    bar_sell_transactions = [t for t in bar_transactions_period if t.mode == "buy" and not is_web_bill(t)]
+    web_bill_buys = [t for t in bar_transactions_period if t.mode == "sell" and is_web_bill(t)]
+    web_bill_sells = [t for t in bar_transactions_period if t.mode == "buy" and is_web_bill(t)]
     
     bar_buy_total_weight = sum(t.weightBaht or 0.0 for t in bar_buy_transactions) * 15.244
     bar_sell_total_weight = sum(t.weightBaht or 0.0 for t in bar_sell_transactions) * 15.244
@@ -198,6 +181,8 @@ def get_summary(
     ).all()
     web_buy_baht = sum(abs(t.weight or 0.0) for t in web_buys if (t.amount or 0) > 0)
     web_buy_amount = sum(t.amount or 0.0 for t in web_buys if (t.amount or 0) > 0)
+    web_buy_baht += sum(t.weightBaht or 0.0 for t in web_bill_buys if (t.amount or 0) > 0)
+    web_buy_amount += sum(t.amount or 0.0 for t in web_bill_buys if (t.amount or 0) > 0)
     avg_web_buy_price_per_baht = web_buy_amount / web_buy_baht if web_buy_baht > 0 else 0.0
     cost_baht = web_buy_baht + total_bar_buy_baht
     if cost_baht > 0:
@@ -209,6 +194,26 @@ def get_summary(
         bar_cost_source = "port" if bar_cost_per_baht else "none"
     bar_real_profit = (avg_bar_sell_price_per_baht - bar_cost_per_baht) * total_bar_sell_baht \
         if (total_bar_sell_baht > 0 and bar_cost_per_baht > 0) else 0.0
+
+    # 🌐 ขายคืนเว็บ: พอร์ต 965 (บาท) + พอร์ต 9999 (กรัม, มาจากหลอมรูปพรรณ) — แปลง 9999 เป็นบาท 96.5% ตามเนื้อทอง
+    web_sells = db.query(PortTx).filter(
+        PortTx.type == "sell", PortTx.port.in_(["965", "9999"]),
+        PortTx.date >= start_date_obj, PortTx.date <= end_date_obj,
+    ).all()
+    ws965 = [t for t in web_sells if t.port == "965"]
+    ws9999 = [t for t in web_sells if t.port == "9999"]
+    web_sell_965_baht = sum(abs(t.weight or 0.0) for t in ws965)
+    web_sell_965_amount = sum(t.amount or 0.0 for t in ws965)
+    web_sell_965_baht += sum(t.weightBaht or 0.0 for t in web_bill_sells)
+    web_sell_965_amount += sum(t.amount or 0.0 for t in web_bill_sells)
+    web_sell_9999_gram = sum(abs(t.weight or 0.0) for t in ws9999)
+    web_sell_9999_amount = sum(t.amount or 0.0 for t in ws9999)
+    web_sell_baht = web_sell_965_baht + web_sell_9999_gram * (0.9999 / 0.965) / 15.244
+    web_sell_amount = web_sell_965_amount + web_sell_9999_amount
+    avg_web_sell_price_per_baht = web_sell_amount / web_sell_baht if web_sell_baht > 0 else 0.0
+    # กำไรขายคืนเว็บ นับเฉพาะพอร์ต 965 (ทองแท่ง) — 99.99% มาจากหลอมรูปพรรณ ต้นทุนอยู่ฝั่งรูปพรรณ
+    web_sell_profit = (web_sell_965_amount - bar_cost_per_baht * web_sell_965_baht) \
+        if (web_sell_965_baht > 0 and bar_cost_per_baht > 0) else 0.0
 
     # 💍 ราคาเฉลี่ยทองรูปพรรณ: นับจาก "ธุรกรรมทองทั้งหมด" (สรุปยอดรายวัน) เท่านั้น
     #    ไม่ใช้ตารางหน้าทองรูปพรรณ เพราะหน้านั้นลงลูกค้าไม่ครบทุกคน
@@ -224,6 +229,37 @@ def get_summary(
     avg_orn_sell_price_per_baht = (orn_sell_amount / (orn_sell_weight / BAHT_TO_GRAM_ORN)) if orn_sell_weight > 0 else 0.0
 
     plated_gold_total = sum(t.platedGold or 0.0 for t in all_transactions_period)
+
+    # 💍 กำไรทองรูปพรรณ = (ราคาขายเฉลี่ย − ต้นทุนเฉลี่ย) × น้ำหนักที่ขาย + ค่าเปลี่ยนทอง (exchangeAmount)
+    #    ช่วงนี้ไม่มีรับซื้อที่กรอกครบ → ใช้ต้นทุนเฉลี่ย 90 วันล่าสุดแทน
+    orn_cost_per_baht = avg_orn_buy_price_per_baht
+    orn_cost_source = "period" if orn_cost_per_baht > 0 else "none"
+    if orn_cost_per_baht <= 0:
+        recent = db.query(AllGoldTransaction).filter(
+            AllGoldTransaction.date >= end_date_obj - timedelta(days=90),
+            AllGoldTransaction.date <= end_date_obj,
+            AllGoldTransaction.buyIn > 0, AllGoldTransaction.buyInAmount > 0,
+        ).all()
+        rw = sum(t.buyIn for t in recent)
+        if rw > 0:
+            orn_cost_per_baht = sum(t.buyInAmount for t in recent) / (rw / BAHT_TO_GRAM_ORN)
+            orn_cost_source = "recent90"
+    orn_sell_baht = orn_sell_weight / BAHT_TO_GRAM_ORN
+    orn_trade_profit = (avg_orn_sell_price_per_baht - orn_cost_per_baht) * orn_sell_baht \
+        if (orn_sell_baht > 0 and orn_cost_per_baht > 0) else 0.0
+    exchange_income = sum(t.exchangeAmount or 0.0 for t in all_transactions_period)
+    orn_profit = orn_trade_profit + exchange_income
+    # วันที่กรอกกรัมแต่ไม่กรอกเงิน (หรือกลับกัน) — ไม่ถูกนับในกำไร ให้หน้าเว็บเตือน
+    orn_incomplete_days = sum(1 for t in all_transactions_period
+                              if ((t.buyIn or 0) > 0) != ((t.buyInAmount or 0) > 0)
+                              or ((t.sellOut or 0) > 0) != ((t.sellOutAmount or 0) > 0))
+
+    # 💰 กำไรสุทธิ (เงินบาทล้วน ไม่ปนกรัม)
+    #    = กำไรทองแท่ง (ขายลูกค้า + ขายคืนเว็บ 96.5%) + กำไรรูปพรรณ + ดอกเบี้ยจำนำ + เพชร (ขาย−ซื้อ) − ค่าใช้จ่าย
+    #    ⚠️ เงินต้นจำนำ/ไถ่ ไม่ใช่กำไร จึงไม่นับ
+    diamond_net = diamond_sell_out_total - diamond_buy_in_total
+    interest_sum = sum(t.interest or 0.0 for t in all_transactions_period)
+    net_profit = bar_real_profit + web_sell_profit + orn_profit + interest_sum + diamond_net - expenses_total
 
     gold_out = exchange_total + sell_out_total 
 
@@ -263,8 +299,25 @@ def get_summary(
         "bar_cost_per_baht": bar_cost_per_baht,
         "bar_cost_source": bar_cost_source,      # period = จากการซื้อในช่วงนี้, port = ต้นทุนพอร์ตเว็บ, none = ไม่มีข้อมูล
         "bar_real_profit": bar_real_profit,
+        "web_sell_baht": web_sell_baht,
+        "web_sell_amount": web_sell_amount,
+        "avg_web_sell_price_per_baht": avg_web_sell_price_per_baht,
+        "web_sell_965_baht": web_sell_965_baht,
+        "web_sell_9999_gram": web_sell_9999_gram,
+        "web_sell_profit": web_sell_profit,
         "avg_orn_buy_price_per_baht":  avg_orn_buy_price_per_baht,
         "avg_orn_sell_price_per_baht": avg_orn_sell_price_per_baht,
+        "orn_buy_amount": sum(t.buyInAmount or 0.0 for t in all_transactions_period),
+        "orn_sell_amount": sum(t.sellOutAmount or 0.0 for t in all_transactions_period),
+        "orn_cost_per_baht": orn_cost_per_baht,
+        "orn_cost_source": orn_cost_source,
+        "orn_sell_baht": orn_sell_baht,
+        "orn_trade_profit": orn_trade_profit,
+        "exchange_income": exchange_income,
+        "orn_profit": orn_profit,
+        "orn_incomplete_days": orn_incomplete_days,
+        "diamond_net": diamond_net,
+        "net_profit": net_profit,
     }
 
 

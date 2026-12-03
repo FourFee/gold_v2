@@ -22,6 +22,8 @@ dayjs.extend(utc);
 
 const MONO = '"JetBrains Mono", ui-monospace, monospace';
 
+const fmtG = (g: number) => g.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
 export default function WholesalerPickupList() {
   const theme = useTheme();
   const G = makeG(theme);
@@ -94,18 +96,22 @@ export default function WholesalerPickupList() {
         weight_baht_sum: 0,
         bar_used_baht_sum: 0,
         making_fee_sum: 0,
+        given_965_sum: 0,
+        received_965_sum: 0,
         last_pickup_date: null,
       };
       cur.count += 1;
       cur.weight_baht_sum += it.weight_baht || 0;
       cur.bar_used_baht_sum += it.bar_used_baht || 0;
       cur.making_fee_sum += it.making_fee || 0;
+      cur.given_965_sum = (cur.given_965_sum || 0) + (it.given_965_gram || 0);
+      cur.received_965_sum = (cur.received_965_sum || 0) + (it.received_965_gram || 0);
       if (!cur.last_pickup_date || dayjs(it.pickup_date).isAfter(dayjs(cur.last_pickup_date))) {
         cur.last_pickup_date = it.pickup_date;
       }
       map.set(it.wholesaler_id, cur);
     }
-    return Array.from(map.values()).sort((a, b) => b.weight_baht_sum - a.weight_baht_sum);
+    return Array.from(map.values()).sort((a, b) => (b.given_965_sum || 0) + (b.received_965_sum || 0) - (a.given_965_sum || 0) - (a.received_965_sum || 0));
   }, [allData, period, selectedDate]);
 
   // 🏦 ทองฝากคงเหลือแต่ละร้าน (ทั้งหมด ไม่กรองช่วงเวลา) = จ่ายไป − หยิบกลับ (กรัม 96.5%)
@@ -133,8 +139,8 @@ export default function WholesalerPickupList() {
   const displayedData = filteredData.slice(page * rowsPerPage, page * rowsPerPage + rowsPerPage);
 
   const totals = useMemo(() => filteredData.reduce((acc, it) => ({
-    weight: acc.weight + (it.weight_baht || 0),
-    bar:    acc.bar    + (it.bar_used_baht || 0),
+    weight: acc.weight + (it.received_965_gram || 0),
+    bar:    acc.bar    + (it.given_965_gram || 0),
     fee:    acc.fee    + (it.making_fee || 0),
   }), { weight: 0, bar: 0, fee: 0 }), [filteredData]);
 
@@ -308,8 +314,8 @@ export default function WholesalerPickupList() {
               <TableRow>
                 <TableCell sx={thSx}>ร้านส่ง</TableCell>
                 <TableCell sx={thSx} align="right">จำนวนครั้ง</TableCell>
-                <TableCell sx={thSx} align="right">น้ำหนักหยิบรวม (บาท)</TableCell>
-                <TableCell sx={thSx} align="right">ทองแท่งใช้แลก (บาท)</TableCell>
+                <TableCell sx={thSx} align="right">จ่ายไปรวม (ก.)</TableCell>
+                <TableCell sx={thSx} align="right">ได้กลับรวม (ก.)</TableCell>
                 <TableCell sx={thSx} align="right">ค่ากำเหน็จรวม</TableCell>
                 <TableCell sx={thSx} align="right">ทองฝากคงเหลือ (ก.)</TableCell>
                 <TableCell sx={thSx}>ครั้งล่าสุด</TableCell>
@@ -337,13 +343,13 @@ export default function WholesalerPickupList() {
                     <Typography sx={{ fontFamily: MONO, fontSize: 13, color: G.textSub }}>{s.count}</Typography>
                   </TableCell>
                   <TableCell align="right">
-                    <Typography sx={{ fontFamily: MONO, fontSize: 13, fontWeight: 600, color: G.brass }}>
-                      {s.weight_baht_sum.toFixed(2)}
+                    <Typography sx={{ fontFamily: MONO, fontSize: 13, fontWeight: 600, color: G.accent }}>
+                      {fmtG(s.given_965_sum || 0)}
                     </Typography>
                   </TableCell>
                   <TableCell align="right">
-                    <Typography sx={{ fontFamily: MONO, fontSize: 13, color: G.textSub }}>
-                      {s.bar_used_baht_sum.toFixed(2)}
+                    <Typography sx={{ fontFamily: MONO, fontSize: 13, fontWeight: 600, color: G.brass }}>
+                      {fmtG(s.received_965_sum || 0)}
                     </Typography>
                   </TableCell>
                   <TableCell align="right">
@@ -387,9 +393,9 @@ export default function WholesalerPickupList() {
               <TableRow>
                 <TableCell sx={thSx}>วันที่</TableCell>
                 <TableCell sx={thSx}>ร้านส่ง</TableCell>
-                <TableCell sx={thSx} align="right">ได้กลับ (บาท)</TableCell>
-                <TableCell sx={{ ...thSx, display: { xs: 'none', md: 'table-cell' } }} align="right">เทียบกรัม</TableCell>
-                <TableCell sx={{ ...thSx, display: { xs: 'none', md: 'table-cell' } }} align="right">จ่ายไป</TableCell>
+                <TableCell sx={thSx} align="right">จ่ายไป (ก.)</TableCell>
+                <TableCell sx={thSx} align="right">ได้กลับ (ก.)</TableCell>
+                <TableCell sx={{ ...thSx, display: { xs: 'none', md: 'table-cell' } }} align="right">ฝากเพิ่ม/ลด (ก.)</TableCell>
                 <TableCell sx={thSx} align="right">ค่ากำเหน็จ</TableCell>
                 <TableCell sx={{ ...thSx, display: { xs: 'none', md: 'table-cell' } }}>หมายเหตุ</TableCell>
                 <TableCell sx={thSx} align="center">จัดการ</TableCell>
@@ -425,40 +431,45 @@ export default function WholesalerPickupList() {
                     </Typography>
                   </TableCell>
                   <TableCell align="right">
-                    <Typography sx={{ fontFamily: MONO, fontSize: 13, fontWeight: 600, color: G.brass }}>
-                      {item.weight_baht.toFixed(2)}
+                    <Typography sx={{ fontFamily: MONO, fontSize: 13, fontWeight: 600, color: (item.given_965_gram || 0) > 0 ? G.accent : G.textFaint }}>
+                      {(item.given_965_gram || 0) > 0 ? fmtG(item.given_965_gram || 0) : '—'}
                     </Typography>
-                    {(item.received_items || []).length > 0 && (
-                      <Typography sx={{ fontSize: 11, color: G.success }}>
-                        + แท่ง {(item.received_items || []).map(it => `${it.label} ×${it.qty}`).join(', ')}
-                      </Typography>
-                    )}
-                  </TableCell>
-                  <TableCell align="right" sx={{ display: { xs: 'none', md: 'table-cell' } }}>
-                    <Typography sx={{ fontFamily: MONO, fontSize: 13, color: G.textSub }}>
-                      {item.weight_gram.toFixed(2)}
-                    </Typography>
-                    {!!item.given_965_gram && (
-                      <Typography sx={{ fontSize: 11, fontFamily: MONO,
-                        color: Math.abs(item.diff_965_gram || 0) < 0.5 ? G.success : (item.diff_965_gram || 0) < 0 ? G.warning : G.accent }}>
-                        ต่าง {(item.diff_965_gram || 0) > 0 ? '+' : ''}{(item.diff_965_gram || 0).toFixed(2)} ก.
-                      </Typography>
-                    )}
-                  </TableCell>
-                  <TableCell align="right" sx={{ display: { xs: 'none', md: 'table-cell' } }}>
-                    <Typography sx={{ fontFamily: MONO, fontSize: 13, color: G.textSub }}>
-                      {item.bar_used_baht.toFixed(2)}
-                    </Typography>
-                    {(item.bar_items || []).length > 0 && (
-                      <Typography sx={{ fontSize: 11, color: G.textMuted }}>
-                        {(item.bar_items || []).map(it => `${it.label} ×${it.qty}`).join(', ')}
-                      </Typography>
-                    )}
                     {(item.fine_gram_used || 0) > 0 && (
                       <Typography sx={{ fontSize: 11, color: G.brass, fontWeight: 600 }}>
                         99.99% {(item.fine_gram_used || 0).toLocaleString()} ก. ({((item.fine_gram_used || 0) / 1000).toLocaleString()} กิโล)
                       </Typography>
                     )}
+                    {(item.bar_items || []).length > 0 && (
+                      <Typography sx={{ fontSize: 11, color: G.textMuted }}>
+                        แท่งจากตู้ {(item.bar_items || []).map(it => `${it.label} ×${it.qty}`).join(', ')}
+                      </Typography>
+                    )}
+                  </TableCell>
+                  <TableCell align="right">
+                    <Typography sx={{ fontFamily: MONO, fontSize: 13, fontWeight: 600, color: (item.received_965_gram || 0) > 0 ? G.brass : G.textFaint }}>
+                      {(item.received_965_gram || 0) > 0 ? fmtG(item.received_965_gram || 0) : '—'}
+                    </Typography>
+                    {(item.weight_baht || 0) > 0 && (
+                      <Typography sx={{ fontSize: 11, color: G.textMuted }}>
+                        รูปพรรณ {item.weight_baht.toFixed(2)} บ.
+                      </Typography>
+                    )}
+                    {(item.received_items || []).length > 0 && (
+                      <Typography sx={{ fontSize: 11, color: G.success }}>
+                        แท่ง {(item.received_items || []).map(it => `${it.label} ×${it.qty}`).join(', ')}
+                      </Typography>
+                    )}
+                  </TableCell>
+                  <TableCell align="right" sx={{ display: { xs: 'none', md: 'table-cell' } }}>
+                    {(() => {
+                      const d = (item.given_965_gram || 0) - (item.received_965_gram || 0);
+                      if (Math.abs(d) < 0.5) return <Typography sx={{ fontFamily: MONO, fontSize: 13, color: G.textFaint }}>0</Typography>;
+                      return (
+                        <Typography sx={{ fontFamily: MONO, fontSize: 13, fontWeight: 600, color: d > 0 ? G.accent : G.warning }}>
+                          {d > 0 ? '+' : '−'}{fmtG(Math.abs(d))}
+                        </Typography>
+                      );
+                    })()}
                   </TableCell>
                   <TableCell align="right">
                     <Typography sx={{ fontFamily: MONO, fontSize: 13, fontWeight: 600, color: G.success }}>
@@ -494,14 +505,18 @@ export default function WholesalerPickupList() {
                     </Typography>
                   </TableCell>
                   <TableCell align="right">
-                    <Typography sx={{ fontFamily: MONO, fontSize: 13, fontWeight: 700, color: G.brass }}>
-                      {totals.weight.toFixed(2)}
+                    <Typography sx={{ fontFamily: MONO, fontSize: 13, fontWeight: 700, color: G.accent }}>
+                      {fmtG(totals.bar)}
                     </Typography>
                   </TableCell>
-                  <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }} />
+                  <TableCell align="right">
+                    <Typography sx={{ fontFamily: MONO, fontSize: 13, fontWeight: 700, color: G.brass }}>
+                      {fmtG(totals.weight)}
+                    </Typography>
+                  </TableCell>
                   <TableCell align="right" sx={{ display: { xs: 'none', md: 'table-cell' } }}>
                     <Typography sx={{ fontFamily: MONO, fontSize: 13, fontWeight: 600, color: G.textSub }}>
-                      {totals.bar.toFixed(2)}
+                      {(totals.bar - totals.weight) >= 0 ? '+' : '−'}{fmtG(Math.abs(totals.bar - totals.weight))}
                     </Typography>
                   </TableCell>
                   <TableCell align="right">

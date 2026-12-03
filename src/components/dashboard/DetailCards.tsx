@@ -193,10 +193,10 @@ export default function DetailCards({ summary, isLoading }: Props) {
         <GroupHead G={G} title="สรุปธุรกรรมจำนำ" tag="จำนำ" />
         <Grid container alignItems="stretch">
           {([
-            { label: 'ไถ่',               color: '#748ffc', val: summary?.pawn     || 0 },
+            { label: 'ไถ่',               color: '#748ffc', val: summary?.redeem   || 0 },
             { label: 'ดอก',               color: '#63e6be', val: summary?.interest || 0 },
-            { label: 'จำนำ',              color: '#ffa94d', val: summary?.redeem   || 0 },
-            { label: 'ยอดรวม (ไถ่−จำนำ)', color: '#ff6b6b', val: (summary?.pawn||0)-(summary?.redeem||0) },
+            { label: 'จำนำ',              color: '#ffa94d', val: summary?.pawn     || 0 },
+            { label: 'ยอดรวม (ไถ่−จำนำ)', color: '#ff6b6b', val: (summary?.redeem||0)-(summary?.pawn||0) },
             { label: 'ค่าใช้จ่าย',       color: '#fcc419', val: summary?.expenses || 0 },
           ] as const).map(m => (
             <Grid item xs={6} sm={4} md key={m.label} sx={{ display: 'flex' }}>

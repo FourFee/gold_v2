@@ -50,6 +50,18 @@ interface GraphData {
   bar_buy_amount: number; bar_sell_amount: number;
 }
 
+interface Holdings {
+  port_965: { balance_baht: number };
+  port_9999: { balance_gram: number };
+  hand_9999?: { balance_gram: number; bars_1kg: number };
+  cabinet_baht: number;
+  pending_bills: number;
+  pending_baht: number;
+  net_965_baht: number;
+  net_all_baht?: number;
+  wholesaler_deposit?: { balance_965_gram: number; balance_965_baht: number; shops: number };
+}
+
 const API = `${API_BASE}/dashboard`;
 const MONTHS = ['มกราคม','กุมภาพันธ์','มีนาคม','เมษายน','พฤษภาคม','มิถุนายน',
                 'กรกฎาคม','สิงหาคม','กันยายน','ตุลาคม','พฤศจิกายน','ธันวาคม'];
@@ -85,6 +97,7 @@ export default function Dashboard() {
   const [graphData, setGraphData]         = useState<GraphData[]>([]);
   const [barGoldStock, setBarGoldStock]   = useState<{ remaining_baht: number; remaining_grams: number; has_opening?: boolean; by_size?: { size_id: number; label: string; qty: number }[]; pending_pickup?: { bills: number; pieces: number; total_baht: number } } | null>(null);
   const [chartView, setChartView]         = useState<ChartView>("area");
+  const [holdings, setHoldings]           = useState<Holdings | null>(null);
 
   const periodLabel = useMemo(() => {
     if (period === "all")  return "ทั้งหมด";
@@ -132,15 +145,17 @@ export default function Dashboard() {
           gp.append('start_date', dayjs().year(gy).month(gm - 1).startOf('month').format('YYYY-MM-DD'));
           gp.append('end_date', mEnd); gp.append('group_by', 'month');
         }
-        const [sr, gr, br] = await Promise.all([
+        const [sr, gr, br, hr] = await Promise.all([
           fetch(`${API}/summary?${sp}`),
           fetch(`${API}/all-transactions-graph?${gp}`),
           fetch(`${API}/bar-gold-stock`),
+          fetch(`${API_BASE}/web-port/summary?period=all`),
         ]);
         if (!sr.ok || !gr.ok || !br.ok) throw new Error();
         setSummary(await sr.json());
         setGraphData(await gr.json());
         setBarGoldStock(await br.json());
+        setHoldings(hr.ok ? await hr.json() : null);
       } catch {
         notify("โหลดข้อมูล Dashboard ไม่สำเร็จ", "error");
       } finally {
@@ -152,9 +167,11 @@ export default function Dashboard() {
 
   const calc = useMemo<CalcResult | null>(() => {
     if (!summary) return null;
-    const rev    = (summary.redeem||0)+(summary.interest||0)+(summary.sellOut||0)+(summary.bar_sell_amount||0)+(summary.diamondSellOut||0);
-    const cost   = (summary.pawn||0)+(summary.buyIn||0)+(summary.bar_buy_amount||0)+(summary.expenses||0)+(summary.diamondBuyIn||0);
-    const profit = rev - cost;
+    // 💰 เงินบาทล้วน — เดิมเอา "กรัม" รูปพรรณ (buyIn/sellOut) มาบวกลบกับเงิน ทำให้ยอดผิด
+    const rev    = (summary.interest||0)+(summary.orn_sell_amount||0)+(summary.exchange_income||0)
+                 + (summary.bar_sell_amount||0)+(summary.web_sell_amount||0)+(summary.diamondSellOut||0);
+    const cost   = rev - (summary.net_profit||0);
+    const profit = summary.net_profit||0;
     const margin = rev > 0 ? (profit / rev) * 100 : 0;
     const pawnProfit = (summary.redeem||0)-(summary.pawn||0)+(summary.interest||0);
     return { rev, cost, profit, margin, pawnProfit };
@@ -162,10 +179,11 @@ export default function Dashboard() {
 
   const chartData = useMemo<ChartEntry[]>(() => graphData.map(d => ({
     ...d,
-    total_revenue: (d.redeem||0)+(d.interest||0)+(d.sellOut||0)+(d.bar_sell_amount||0)+(d.diamondSellOut||0),
-    total_cost:    (d.pawn||0)+(d.buyIn||0)+(d.bar_buy_amount||0)+(d.expenses||0)+(d.diamondBuyIn||0),
-    net_profit:    ((d.redeem||0)+(d.interest||0)+(d.sellOut||0)+(d.bar_sell_amount||0)+(d.diamondSellOut||0))
-                 - ((d.pawn||0)+(d.buyIn||0)+(d.bar_buy_amount||0)+(d.expenses||0)+(d.diamondBuyIn||0)),
+    // ไม่รวม buyIn/sellOut (เป็นกรัม) เข้ากับเงินบาท
+    total_revenue: (d.redeem||0)+(d.interest||0)+(d.bar_sell_amount||0)+(d.diamondSellOut||0),
+    total_cost:    (d.pawn||0)+(d.bar_buy_amount||0)+(d.expenses||0)+(d.diamondBuyIn||0),
+    net_profit:    ((d.redeem||0)+(d.interest||0)+(d.bar_sell_amount||0)+(d.diamondSellOut||0))
+                 - ((d.pawn||0)+(d.bar_buy_amount||0)+(d.expenses||0)+(d.diamondBuyIn||0)),
     bar_buy_baht:  (d.bar_buy||0) / GOLD_BAHT_TO_GRAM_BAR,
     bar_sell_baht: (d.bar_sell||0) / GOLD_BAHT_TO_GRAM_BAR,
   })), [graphData]);
@@ -174,7 +192,6 @@ export default function Dashboard() {
   const hour       = dayjs().hour();
   const greeting   = hour < 12 ? 'สวัสดีตอนเช้า' : hour < 17 ? 'สวัสดีตอนบ่าย' : 'สวัสดีตอนเย็น';
   const periodText = period === 'all' ? 'ทั้งหมด' : period === 'month' ? 'เดือนนี้' : period === 'week' ? 'สัปดาห์นี้' : 'วันนี้';
-  const profitPos  = (calc?.profit  || 0) >= 0;
 
   const stockBaht  = barGoldStock ? barGoldStock.remaining_grams / GOLD_BAHT_TO_GRAM_BAR : 0;
 
@@ -308,7 +325,9 @@ export default function Dashboard() {
                     const avgSell    = summary?.avg_bar_sell_price_per_baht || 0;
                     // ต้นทุน/บาท = (ซื้อบนเว็บ + รับซื้อลูกค้า) ÷ น้ำหนัก — ไม่มีการซื้อในช่วงนี้ใช้ต้นทุนพอร์ตเว็บ
                     const avgBuy     = summary?.bar_cost_per_baht || summary?.avg_bar_buy_price_per_baht || 0;
-                    const barProfit  = avgSell > 0 && avgBuy > 0 ? (avgSell - avgBuy) * sellBaht : 0;
+                    const custProfit = avgSell > 0 && avgBuy > 0 ? (avgSell - avgBuy) * sellBaht : 0;
+                    const webProfit  = summary?.web_sell_profit || 0;
+                    const barProfit  = custProfit + webProfit;
                     const barMargin  = avgSell > 0 && avgBuy > 0 ? ((avgSell - avgBuy) / avgSell * 100) : 0;
                     const costNote   = summary?.bar_cost_source === 'port' ? ' (ต้นทุนพอร์ตเว็บ)' : '';
                     const profitPos  = barProfit >= 0;
@@ -331,6 +350,7 @@ export default function Dashboard() {
                       { label: `ต้นทุน ฿${avgBuy > 0 ? fmt(avgBuy) : '-'}/บาท${costNote}` },
                       { label: `สเปรด ฿${avgBuy > 0 ? fmt(avgSell - avgBuy) : '-'}/บาท` },
                       { label: `ขายออก ${fmtD(sellBaht)} บาทน้ำหนัก` },
+                      ...(webProfit !== 0 ? [{ label: `ขายลูกค้า ฿${fmt(custProfit)} + ขายคืนเว็บ ฿${fmt(webProfit)}` }] : []),
                       { label: `มาร์จิน ${barMargin.toFixed(2)}%` },
                     ].map(x => (
                       <Box key={x.label} sx={{ display: 'flex', alignItems: 'center', gap: 0.75 }}>
@@ -341,7 +361,7 @@ export default function Dashboard() {
                   </Box>
 
                   {/* น้ำหนักบาท + ค่าเฉลี่ย */}
-                  <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'repeat(2, 1fr)', sm: 'repeat(3, 1fr)' }, gap: 1.5,
+                  <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'repeat(2, 1fr)', sm: 'repeat(4, 1fr)' }, gap: 1.5,
                     pt: 2, borderTop: `1px solid ${G.border}` }}>
                     {(() => {
                       const buyBaht  = (summary?.bar_buy  || 0) / GOLD_BAHT_TO_GRAM_BAR;
@@ -349,7 +369,8 @@ export default function Dashboard() {
                       return [
                         { label: 'ซื้อจากเว็บ',     val: summary?.web_buy_baht || 0, color: G.accent, avgPrice: summary?.avg_web_buy_price_per_baht || 0 },
                         { label: 'รับซื้อจากลูกค้า', val: buyBaht,  color: G.success, avgPrice: summary?.avg_bar_buy_price_per_baht  || 0 },
-                        { label: 'ทองแท่งขายออก',   val: sellBaht, color: G.danger,  avgPrice: summary?.avg_bar_sell_price_per_baht || 0 },
+                        { label: 'ขายให้ลูกค้า',     val: sellBaht, color: G.danger,  avgPrice: summary?.avg_bar_sell_price_per_baht || 0 },
+                        { label: 'ขายคืนเว็บ',      val: summary?.web_sell_baht || 0, color: G.warning, avgPrice: summary?.avg_web_sell_price_per_baht || 0 },
                       ].map(x => (
                         <Box key={x.label} sx={{ display: 'flex', alignItems: 'center', gap: 1.25 }}>
                           <Box sx={{ width: 8, height: 8, borderRadius: '2px', bgcolor: x.color, flexShrink: 0 }} />
@@ -415,88 +436,110 @@ export default function Dashboard() {
           </Grid>
         </Grid>
 
-        {/* ── Overall KPI (3 big cards) ── */}
+        {/* ── Overall KPI (4 cards): กำไรสุทธิ · กำไรรูปพรรณ · ทองของร้าน · ดอกเบี้ยจำนำ ── */}
         <Grid container spacing={2} sx={{ mb: 2.5 }}>
-          {isLoading ? Array(3).fill(0).map((_, i) => (
-            <Grid item xs={12} md={4} key={i}><CardSkeleton /></Grid>
-          )) : <>
-            {/* กำไรสุทธิ */}
-            <Grid item xs={12} md={4}>
+          {isLoading ? Array(4).fill(0).map((_, i) => (
+            <Grid item xs={12} sm={6} md={3} key={i}><CardSkeleton /></Grid>
+          )) : (() => {
+            const labelSx = { color: G.textMuted, fontSize: 11, textTransform: 'uppercase', letterSpacing: '.12em', fontWeight: 600 } as const;
+            const bigSx = (color: string) => ({
+              fontFamily: MONO, fontSize: 'clamp(24px, 2.6vw, 32px)', fontWeight: 600, color,
+              letterSpacing: '-.015em', lineHeight: 1.05, fontVariantNumeric: 'tabular-nums', mt: 1.25, mb: 0.75,
+            });
+            const line = (label: string, v: number, unit = '฿') => (
+              <Box key={label} sx={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, color: G.textMuted, lineHeight: 1.7 }}>
+                <span>{label}</span>
+                <Box component="span" sx={{ fontFamily: MONO, color: v < 0 ? G.danger : G.textSub }}>
+                  {unit === '฿' ? `${v < 0 ? '−' : ''}฿${fmt(Math.abs(v))}` : `${fmtD(v)} ${unit}`}
+                </Box>
+              </Box>
+            );
+            const barP  = (summary?.bar_real_profit || 0) + (summary?.web_sell_profit || 0);
+            const ornP  = summary?.orn_profit || 0;
+            const net   = summary?.net_profit || 0;
+            const hold  = holdings;
+            const fine9999 = (hold?.port_9999.balance_gram || 0) + (hold?.hand_9999?.balance_gram || 0);
+            return <>
+            {/* 💰 กำไรสุทธิ */}
+            <Grid item xs={12} sm={6} md={3}>
               <Card sx={{ ...cardSx, height: '100%' }}>
-                <CardContent sx={{ p: { xs: 2.25, sm: 2.75 } }}>
-                  <Typography sx={{ color: G.textMuted, fontSize: 11, textTransform: 'uppercase', letterSpacing: '.12em', fontWeight: 600 }}>ยอดกำไรสุทธิ</Typography>
-                  <Typography sx={{
-                    fontFamily: MONO, fontSize: 'clamp(26px, 3vw, 34px)', fontWeight: 600,
-                    color: profitPos ? G.success : G.danger,
-                    letterSpacing: '-.015em', lineHeight: 1.05,
-                    fontVariantNumeric: 'tabular-nums',
-                    mt: 1.25, mb: 0.75,
-                  }}>
-                    ฿&thinsp;{fmt(calc?.profit || 0)}
-                  </Typography>
-                  <Typography sx={{ color: G.textMuted, fontSize: 12 }}>
-                    มาร์จิน {(calc?.margin || 0).toFixed(1)}% · รายได้ ฿{fmt(calc?.rev || 0)} · ต้นทุน ฿{fmt(calc?.cost || 0)}
-                  </Typography>
+                <CardContent sx={{ p: { xs: 2.25, sm: 2.5 } }}>
+                  <Typography sx={labelSx}>กำไรสุทธิ{periodText}</Typography>
+                  <Typography sx={bigSx(net >= 0 ? G.success : G.danger)}>฿&thinsp;{fmt(net)}</Typography>
+                  {line('ทองแท่ง', barP)}
+                  {line('ทองรูปพรรณ', ornP)}
+                  {line('ดอกเบี้ยจำนำ', summary?.interest || 0)}
+                  {!!summary?.diamond_net && line('เพชร (ขาย−ซื้อ)', summary.diamond_net)}
+                  {line('ค่าใช้จ่าย', -(summary?.expenses || 0))}
                 </CardContent>
               </Card>
             </Grid>
 
-            {/* สต็อกทองแท่ง */}
-            <Grid item xs={12} md={4}>
+            {/* 💍 กำไรรูปพรรณ */}
+            <Grid item xs={12} sm={6} md={3}>
               <Card sx={{ ...cardSx, height: '100%' }}>
-                <CardContent sx={{ p: { xs: 2.25, sm: 2.75 } }}>
-                  <Typography sx={{ color: G.textMuted, fontSize: 11, textTransform: 'uppercase', letterSpacing: '.12em', fontWeight: 600 }}>ทองในสต็อก (ทองแท่ง)</Typography>
-                  <Typography sx={{
-                    fontFamily: MONO, fontSize: 'clamp(26px, 3vw, 34px)', fontWeight: 600,
-                    color: G.brass, letterSpacing: '-.015em', lineHeight: 1.05,
-                    fontVariantNumeric: 'tabular-nums',
-                    mt: 1.25, mb: 0.75,
-                  }}>
-                    {fmtD(stockBaht)}&thinsp;<Box component="span" sx={{ fontSize: 14, color: G.textMuted, fontWeight: 500 }}>บาท</Box>
-                  </Typography>
-                  <Typography sx={{ color: G.textMuted, fontSize: 12 }}>
-                    ≈ {fmtD(barGoldStock?.remaining_grams || 0)} ก · เข้า <Box component="span" sx={{ color: G.success, fontFamily: MONO }}>+{fmtD((summary?.bar_buy||0)/GOLD_BAHT_TO_GRAM_BAR)}</Box> · ออก <Box component="span" sx={{ color: G.danger, fontFamily: MONO }}>−{fmtD((summary?.bar_sell||0)/GOLD_BAHT_TO_GRAM_BAR)}</Box>
-                  </Typography>
-                  {/* 🪙 แยกตามขนาด — กดเพื่อดู/นับสต๊อก */}
-                  {barGoldStock?.by_size && (
-                    <Typography onClick={() => navigate('/bar-stock')}
-                      sx={{ color: G.textMuted, fontSize: 11.5, mt: 0.75, cursor: 'pointer', '&:hover': { color: G.accent } }}>
-                      {barGoldStock.has_opening === false && <Box component="span" sx={{ color: G.warning }}>ยังไม่ได้นับยอดยกมา · </Box>}
-                      {barGoldStock.by_size.filter(r => r.qty !== 0).map(r => `${r.label} ${r.qty}`).join(' · ') || 'ไม่มีแท่งในสต๊อก'}
-                      <Box component="span" sx={{ color: G.accent }}> → ดูสต๊อก</Box>
+                <CardContent sx={{ p: { xs: 2.25, sm: 2.5 } }}>
+                  <Typography sx={labelSx}>กำไรทองรูปพรรณ</Typography>
+                  <Typography sx={bigSx(ornP >= 0 ? G.success : G.danger)}>฿&thinsp;{fmt(ornP)}</Typography>
+                  {line('ขายออก', summary?.orn_sell_baht || 0, 'บาท')}
+                  {line('ขายเฉลี่ย/บาท', summary?.avg_orn_sell_price_per_baht || 0)}
+                  {line(summary?.orn_cost_source === 'recent90' ? 'ต้นทุน/บาท (90 วัน)' : 'ต้นทุน/บาท', summary?.orn_cost_per_baht || 0)}
+                  {line('ส่วนต่างขาย', summary?.orn_trade_profit || 0)}
+                  {line('ค่าเปลี่ยนทอง', summary?.exchange_income || 0)}
+                  {!!summary?.orn_incomplete_days && (
+                    <Typography onClick={() => navigate('/all-transactions-list')}
+                      sx={{ fontSize: 11.5, color: G.warning, mt: 0.75, cursor: 'pointer', fontWeight: 600 }}>
+                      ⚠ {summary.orn_incomplete_days} วันกรอกกรัม/เงินไม่ครบ — ไม่ถูกนับ →
                     </Typography>
                   )}
-                  {/* 📦 ทองที่ลูกค้าจ่ายแล้วแต่ยังไม่ได้รับ */}
+                </CardContent>
+              </Card>
+            </Grid>
+
+            {/* 🪙 ทองของร้านทั้งหมด */}
+            <Grid item xs={12} sm={6} md={3}>
+              <Card sx={{ ...cardSx, height: '100%' }}>
+                <CardContent sx={{ p: { xs: 2.25, sm: 2.5 } }}>
+                  <Typography sx={labelSx}>ทองของร้านทั้งหมด</Typography>
+                  <Typography sx={bigSx(G.brass)}>
+                    {fmtD(hold?.net_all_baht ?? stockBaht)}&thinsp;<Box component="span" sx={{ fontSize: 13, color: G.textMuted, fontWeight: 500 }}>บาท</Box>
+                  </Typography>
+                  {hold ? <>
+                    {line('แท่งในตู้ (หักค้างส่ง)', hold.cabinet_baht, 'บาท')}
+                    {line('พอร์ตเว็บ 96.5%', hold.port_965.balance_baht, 'บาท')}
+                    {line('ฝากร้านส่ง', hold.wholesaler_deposit?.balance_965_baht || 0, 'บาท')}
+                    {line('99.99% (พอร์ต + ในมือ)', fine9999, 'ก.')}
+                  </> : (
+                    <Typography sx={{ color: G.textMuted, fontSize: 12 }}>≈ {fmtD(barGoldStock?.remaining_grams || 0)} ก</Typography>
+                  )}
+                  <Typography onClick={() => navigate('/web-port')}
+                    sx={{ color: G.accent, fontSize: 11.5, mt: 0.75, cursor: 'pointer' }}>
+                    เทียบเนื้อทอง 96.5% · ดูพอร์ต →
+                  </Typography>
                   {!!barGoldStock?.pending_pickup?.bills && (
                     <Typography onClick={() => navigate('/bar-pending')}
                       sx={{ color: G.warning, fontSize: 11.5, mt: 0.5, cursor: 'pointer', fontWeight: 600, '&:hover': { color: G.accent } }}>
-                      📦 ค้างส่งลูกค้า {barGoldStock.pending_pickup.bills} บิล · {barGoldStock.pending_pickup.pieces} แท่ง · {fmtD(barGoldStock.pending_pickup.total_baht)} บาท →
+                      📦 ค้างส่งลูกค้า {barGoldStock.pending_pickup.bills} บิล · {fmtD(barGoldStock.pending_pickup.total_baht)} บาท →
                     </Typography>
                   )}
                 </CardContent>
               </Card>
             </Grid>
 
-            {/* กำไรจำนำ */}
-            <Grid item xs={12} md={4}>
+            {/* ดอกเบี้ยจำนำ */}
+            <Grid item xs={12} sm={6} md={3}>
               <Card sx={{ ...cardSx, height: '100%' }}>
-                <CardContent sx={{ p: { xs: 2.25, sm: 2.75 } }}>
-                  <Typography sx={{ color: G.textMuted, fontSize: 11, textTransform: 'uppercase', letterSpacing: '.12em', fontWeight: 600 }}>ดอกเบี้ยจำนำ</Typography>
-                  <Typography sx={{
-                    fontFamily: MONO, fontSize: 'clamp(26px, 3vw, 34px)', fontWeight: 600,
-                    color: G.success, letterSpacing: '-.015em', lineHeight: 1.05,
-                    fontVariantNumeric: 'tabular-nums',
-                    mt: 1.25, mb: 0.75,
-                  }}>
-                    ฿&thinsp;{fmt(summary?.interest || 0)}
-                  </Typography>
-                  <Typography sx={{ color: G.textMuted, fontSize: 12 }}>
-                    ไถ่ ฿{fmt(summary?.redeem||0)} · จำนำ ฿{fmt(summary?.pawn||0)}
-                  </Typography>
+                <CardContent sx={{ p: { xs: 2.25, sm: 2.5 } }}>
+                  <Typography sx={labelSx}>ดอกเบี้ยจำนำ</Typography>
+                  <Typography sx={bigSx(G.success)}>฿&thinsp;{fmt(summary?.interest || 0)}</Typography>
+                  {line('ไถ่', summary?.redeem || 0)}
+                  {line('จำนำ', summary?.pawn || 0)}
+                  {line('เงินต้นสุทธิ (ไถ่−จำนำ)', (summary?.redeem || 0) - (summary?.pawn || 0))}
                 </CardContent>
               </Card>
             </Grid>
-          </>}
+            </>;
+          })()}
         </Grid>
 
         <SectionDivider label="ลิ้นชักเงินสด" en="CASH · DRAWER" />

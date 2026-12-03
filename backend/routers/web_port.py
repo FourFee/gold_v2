@@ -26,7 +26,8 @@ ORNAMENT_PURITY = 0.965          # ทองรูปพรรณ 96.5% (ใช�
 
 PORT_LABELS = {"965": "96.5% (บาท)", "9999": "99.99% (กรัม)", "9999h": "99.99% ในมือ (กรัม)"}
 PORT_UNITS = {"965": "บาท", "9999": "กรัม", "9999h": "กรัม"}
-FINE_BAR_GRAM = 1000.0           # แท่ง 99.99% ของร้าน แท่งละ 1 กิโล
+FINE_BAR_GRAM = 1000.0
+FINE_TO_965 = 0.9999 / 0.965   # 1 ก. 99.99% = 1.0362 ก. 96.5% ตามเนื้อทอง
 TYPE_LABELS = {
     "buy": "ซื้อบนเว็บ",
     "sell": "ขายบนเว็บ",
@@ -235,11 +236,12 @@ def summary(period: Literal["day", "week", "month", "all"] = Query("month"),
     deposit_shops = sum(1 for d in deps if abs(d["balance_965_gram"]) >= 0.5)
     pending = cabinet.get("pending_pickup") or {}
     port_965 = round(balances.get("965", 0.0), 4)
+    h = hand_9999_balance(db)
     return {
         "port_965": {"balance_baht": port_965, "avg_cost_per_baht": _avg_cost(db, "965")},
         "port_9999": {"balance_gram": round(balances.get("9999", 0.0), 3),
                       "avg_cost_per_gram": _avg_cost(db, "9999")},
-        "hand_9999": {"balance_gram": (h := hand_9999_balance(db)),
+        "hand_9999": {"balance_gram": h,
                       "bars_1kg": round(h / FINE_BAR_GRAM, 3)},
         # ⚠️ ระบบค้างส่ง: บิลค้างรับตัดตู้ไปแล้วตั้งแต่ตอนขาย → ยอดตู้ = แท่งในตู้ − ที่ค้างส่ง (ติดลบได้)
         "cabinet_baht": cabinet["total_baht"],
@@ -251,6 +253,10 @@ def summary(period: Literal["day", "week", "month", "all"] = Query("month"),
                                "shops": deposit_shops},
         # ทอง 96.5% ของร้านสุทธิ = พอร์ต 96.5% + ตู้ (หักค้างส่งแล้ว) + ฝากไว้ที่ร้านส่ง
         "net_965_baht": round(port_965 + cabinet["total_baht"] + deposit_gram / 15.244, 4),
+        # ทองทั้งหมดของร้าน (เทียบบาท 96.5% ตามเนื้อทอง) = สุทธิ 96.5% + พอร์ต 99.99% + 99.99% ในมือ
+        "fine_9999_gram": round(balances.get("9999", 0.0) + h, 3),
+        "net_all_baht": round(port_965 + cabinet["total_baht"] + deposit_gram / 15.244
+                              + (balances.get("9999", 0.0) + h) * FINE_TO_965 / 15.244, 4),
         "period": period,
         "period_totals": period_rows,
     }

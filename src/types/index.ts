@@ -61,6 +61,14 @@ export interface SummaryData {
   // 🪙 ต้นทุนทองแท่ง = ซื้อบนเว็บ + รับซื้อลูกค้า
   web_buy_baht?: number; web_buy_amount?: number; avg_web_buy_price_per_baht?: number;
   bar_cost_per_baht?: number; bar_cost_source?: 'period' | 'port' | 'none'; bar_real_profit?: number;
+  web_sell_baht?: number; web_sell_amount?: number; avg_web_sell_price_per_baht?: number;
+  web_sell_965_baht?: number; web_sell_9999_gram?: number; web_sell_profit?: number;
+  // 💍 กำไรรูปพรรณ + 💰 กำไรสุทธิ (เงินบาทล้วน)
+  orn_buy_amount?: number; orn_sell_amount?: number;
+  orn_cost_per_baht?: number; orn_cost_source?: 'period' | 'recent90' | 'none';
+  orn_sell_baht?: number; orn_trade_profit?: number; exchange_income?: number;
+  orn_profit?: number; orn_incomplete_days?: number;
+  diamond_net?: number; net_profit?: number;
 }
 
 export interface CalcResult {
@@ -116,6 +124,8 @@ export interface WholesalerSummaryItem {
   weight_baht_sum: number;
   bar_used_baht_sum: number;
   making_fee_sum: number;
+  given_965_sum?: number;
+  received_965_sum?: number;
   last_pickup_date: string | null;
 }
 
