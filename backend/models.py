@@ -146,6 +146,8 @@ class WholesalerPickup(Base):
     weight_gram = Column(Float, default=0.0)
     bar_used_baht = Column(Float, default=0.0)
     making_fee = Column(Float, default=0.0)
+    # 🟡 ทองแท่ง 99.99% (กรัม) ที่เอาไปแลก — ตัดจากกระเป๋า "99.99% ในมือ"
+    fine_gram_used = Column(Float, default=0.0)
     remark = Column(String, default="")
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
 

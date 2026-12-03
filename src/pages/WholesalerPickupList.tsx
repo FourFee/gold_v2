@@ -108,6 +108,15 @@ export default function WholesalerPickupList() {
     return Array.from(map.values()).sort((a, b) => b.weight_baht_sum - a.weight_baht_sum);
   }, [allData, period, selectedDate]);
 
+  // 🏦 ทองฝากคงเหลือแต่ละร้าน (ทั้งหมด ไม่กรองช่วงเวลา) = จ่ายไป − หยิบกลับ (กรัม 96.5%)
+  const depositBalance = useMemo(() => {
+    const m = new Map<number, number>();
+    for (const it of allData) {
+      m.set(it.wholesaler_id, (m.get(it.wholesaler_id) || 0) + (it.given_965_gram || 0) - (it.received_965_gram || 0));
+    }
+    return m;
+  }, [allData]);
+
   const filteredData = useMemo(() => {
     const q = search.trim().toLowerCase();
     if (!q) return data;
@@ -302,13 +311,14 @@ export default function WholesalerPickupList() {
                 <TableCell sx={thSx} align="right">น้ำหนักหยิบรวม (บาท)</TableCell>
                 <TableCell sx={thSx} align="right">ทองแท่งใช้แลก (บาท)</TableCell>
                 <TableCell sx={thSx} align="right">ค่ากำเหน็จรวม</TableCell>
+                <TableCell sx={thSx} align="right">ทองฝากคงเหลือ (ก.)</TableCell>
                 <TableCell sx={thSx}>ครั้งล่าสุด</TableCell>
               </TableRow>
             </TableHead>
             <TableBody>
               {summary.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={6} align="center" sx={{ py: 6, color: G.textMuted, fontSize: 13 }}>
+                  <TableCell colSpan={7} align="center" sx={{ py: 6, color: G.textMuted, fontSize: 13 }}>
                     ยังไม่มีรายการในช่วงเวลานี้
                   </TableCell>
                 </TableRow>
@@ -341,6 +351,17 @@ export default function WholesalerPickupList() {
                       ฿{s.making_fee_sum.toLocaleString('th-TH', { minimumFractionDigits: 2 })}
                     </Typography>
                   </TableCell>
+                  <TableCell align="right">
+                    {(() => {
+                      const b = depositBalance.get(s.wholesaler_id) || 0;
+                      return (
+                        <Typography sx={{ fontFamily: MONO, fontSize: 13, fontWeight: 700,
+                          color: Math.abs(b) < 0.5 ? G.textMuted : b > 0 ? G.accent : G.danger }}>
+                          {Math.abs(b) < 0.5 ? '0.00' : b.toFixed(2)}
+                        </Typography>
+                      );
+                    })()}
+                  </TableCell>
                   <TableCell>
                     <Typography sx={{ fontSize: 12, color: G.textMuted, fontFamily: MONO }}>
                       {s.last_pickup_date ? dayjs.utc(s.last_pickup_date).local().format('DD/MM/YY HH:mm') : '—'}
@@ -366,9 +387,9 @@ export default function WholesalerPickupList() {
               <TableRow>
                 <TableCell sx={thSx}>วันที่</TableCell>
                 <TableCell sx={thSx}>ร้านส่ง</TableCell>
-                <TableCell sx={thSx} align="right">น้ำหนักหยิบ (บาท)</TableCell>
+                <TableCell sx={thSx} align="right">ได้กลับ (บาท)</TableCell>
                 <TableCell sx={{ ...thSx, display: { xs: 'none', md: 'table-cell' } }} align="right">เทียบกรัม</TableCell>
-                <TableCell sx={{ ...thSx, display: { xs: 'none', md: 'table-cell' } }} align="right">ทองแท่งใช้แลก (บาท)</TableCell>
+                <TableCell sx={{ ...thSx, display: { xs: 'none', md: 'table-cell' } }} align="right">จ่ายไป</TableCell>
                 <TableCell sx={thSx} align="right">ค่ากำเหน็จ</TableCell>
                 <TableCell sx={{ ...thSx, display: { xs: 'none', md: 'table-cell' } }}>หมายเหตุ</TableCell>
                 <TableCell sx={thSx} align="center">จัดการ</TableCell>
@@ -407,11 +428,22 @@ export default function WholesalerPickupList() {
                     <Typography sx={{ fontFamily: MONO, fontSize: 13, fontWeight: 600, color: G.brass }}>
                       {item.weight_baht.toFixed(2)}
                     </Typography>
+                    {(item.received_items || []).length > 0 && (
+                      <Typography sx={{ fontSize: 11, color: G.success }}>
+                        + แท่ง {(item.received_items || []).map(it => `${it.label} ×${it.qty}`).join(', ')}
+                      </Typography>
+                    )}
                   </TableCell>
                   <TableCell align="right" sx={{ display: { xs: 'none', md: 'table-cell' } }}>
                     <Typography sx={{ fontFamily: MONO, fontSize: 13, color: G.textSub }}>
                       {item.weight_gram.toFixed(2)}
                     </Typography>
+                    {!!item.given_965_gram && (
+                      <Typography sx={{ fontSize: 11, fontFamily: MONO,
+                        color: Math.abs(item.diff_965_gram || 0) < 0.5 ? G.success : (item.diff_965_gram || 0) < 0 ? G.warning : G.accent }}>
+                        ต่าง {(item.diff_965_gram || 0) > 0 ? '+' : ''}{(item.diff_965_gram || 0).toFixed(2)} ก.
+                      </Typography>
+                    )}
                   </TableCell>
                   <TableCell align="right" sx={{ display: { xs: 'none', md: 'table-cell' } }}>
                     <Typography sx={{ fontFamily: MONO, fontSize: 13, color: G.textSub }}>
@@ -420,6 +452,11 @@ export default function WholesalerPickupList() {
                     {(item.bar_items || []).length > 0 && (
                       <Typography sx={{ fontSize: 11, color: G.textMuted }}>
                         {(item.bar_items || []).map(it => `${it.label} ×${it.qty}`).join(', ')}
+                      </Typography>
+                    )}
+                    {(item.fine_gram_used || 0) > 0 && (
+                      <Typography sx={{ fontSize: 11, color: G.brass, fontWeight: 600 }}>
+                        99.99% {(item.fine_gram_used || 0).toLocaleString()} ก. ({((item.fine_gram_used || 0) / 1000).toLocaleString()} กิโล)
                       </Typography>
                     )}
                   </TableCell>

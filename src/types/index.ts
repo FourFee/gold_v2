@@ -101,6 +101,12 @@ export interface WholesalerPickupRecord {
   remark: string;
   /** แท่งจากตู้ที่เอาไปแลก — [] = รายการเก่าก่อนแยกขนาด */
   bar_items?: import("../components/BarLinesEditor").BarItem[];
+  /** 🟡 ทอง 99.99% ที่จ่ายไป (กรัม) */
+  fine_gram_used?: number;
+  /** 🔁 แท่ง 96.5% ที่ได้กลับเข้าตู้ */
+  received_items?: import("../components/BarLinesEditor").BarItem[];
+  /** ⚖️ เทียบเนื้อทอง (กรัม 96.5%) */
+  given_965_gram?: number; received_965_gram?: number; diff_965_gram?: number;
 }
 
 export interface WholesalerSummaryItem {

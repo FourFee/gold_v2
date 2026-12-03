@@ -27,6 +27,10 @@ _ADDED_COLUMNS = {
     "bar_size": {
         "enforce_stock": "BOOLEAN NOT NULL DEFAULT 1",
     },
+    # 🟡 ร้านส่ง: จ่ายด้วยทอง 99.99%
+    "wholesaler_pickups": {
+        "fine_gram_used": "FLOAT DEFAULT 0",
+    },
     # 🌐 แท่งที่เบิกจากพอร์ตเว็บ
     "bar_stock_move": {
         "port_tx_id": "INTEGER",

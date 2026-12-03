@@ -31,8 +31,12 @@ const INITIAL = {
   weight_gram: "",
   bar_used_baht: "",
   making_fee: "",
+  fine_gram: "",      // 🟡 ทอง 99.99% ที่จ่ายไป (กรัม) — แท่งละ 1,000 ก.
   remark: "",
 };
+
+const FINE_BAR_GRAM = 1000;            // แท่ง 99.99% แท่งละ 1 กิโล
+const FINE_TO_965 = 0.9999 / 0.965;    // เทียบเนื้อทอง 99.99% → กรัม 96.5%
 
 export default function WholesalerPickupPage() {
   const theme = useTheme();
@@ -58,6 +62,27 @@ export default function WholesalerPickupPage() {
   const [bars, setBars] = useState<BarSelection>(emptySelection());
   const { sizes, stock, hasOpening } = useBarSizes();
   const barTotals = selectionTotals(bars, sizes);
+  // 🔁 แท่ง 96.5% ที่ร้านส่งให้กลับมา → เข้าตู้
+  const [recvBars, setRecvBars] = useState<BarSelection>(emptySelection());
+  const recvTotals = selectionTotals(recvBars, sizes);
+  // 🟡 ทอง 99.99% ในมือ (จากหน้าพอร์ต)
+  const [hand9999, setHand9999] = useState<number | null>(null);
+  useEffect(() => {
+    fetch(`${API_BASE}/web-port/summary`).then(r => r.ok ? r.json() : null)
+      .then(j => setHand9999(j?.hand_9999?.balance_gram ?? null)).catch(() => setHand9999(null));
+  }, []);
+  // 🏦 ทองฝากคงเหลือที่ร้านส่งแต่ละร้าน (กรัม 96.5%)
+  const [deposits, setDeposits] = useState<Record<number, number>>({});
+  useEffect(() => {
+    fetch(`${API_BASE}/wholesaler-pickup/balances`).then(r => r.ok ? r.json() : [])
+      .then((rows: { wholesaler_id: number; balance_965_gram: number }[]) =>
+        setDeposits(Object.fromEntries(rows.map(r => [r.wholesaler_id, r.balance_965_gram]))))
+      .catch(() => setDeposits({}));
+  }, []);
+  const fineGram = parseFloat(form.fine_gram) || 0;
+  const ornGram = parseFloat(form.weight_gram) || 0;
+  const given965 = barTotals.gram + fineGram * FINE_TO_965;
+  const received965 = ornGram + recvTotals.gram;
 
   const fetchWholesalers = useCallback(async () => {
     try {
@@ -93,9 +118,11 @@ export default function WholesalerPickupPage() {
 
   const validate = () => {
     if (!form.wholesaler_id) { notify("กรุณาเลือกร้านส่ง", "error"); return null; }
-    const wb = parseFloat(form.weight_baht);
-    if (isNaN(wb) || wb <= 0) { notify("น้ำหนักทองที่หยิบต้องมากกว่า 0", "error"); return null; }
-    if (toApiLines(bars).length === 0) { notify("กรุณาเลือกแท่งจากตู้ที่เอาไปแลก", "error"); return null; }
+    const wb = parseFloat(form.weight_baht) || 0;
+    const gives = toApiLines(bars).length > 0 || fineGram > 0;
+    const receives = wb > 0 || toApiLines(recvBars).length > 0;
+    if (!gives && !receives) { notify("กรุณาใส่ทองที่ฝาก/จ่ายไป หรือทองที่หยิบกลับ อย่างน้อย 1 อย่าง", "error"); return null; }
+    if (hand9999 != null && fineGram > hand9999 + 1e-6) { notify(`ทอง 99.99% ในมือมี ${hand9999.toLocaleString()} ก. ไม่พอ`, "error"); return null; }
     return { wb };
   };
 
@@ -112,7 +139,7 @@ export default function WholesalerPickupPage() {
           : now.toISOString();
       })();
 
-      const wb = parseFloat(form.weight_baht);
+      const wb = parseFloat(form.weight_baht) || 0;
       const wg = parseFloat(form.weight_gram);
       const payload = {
         wholesaler_id: form.wholesaler_id,
@@ -121,6 +148,8 @@ export default function WholesalerPickupPage() {
         weight_gram: isNaN(wg) ? wb * GOLD_BAHT_TO_GRAM_ORNAMENT : wg,
         bar_lines: toApiLines(bars),   // backend ตัดสต๊อก + คำนวณ bar_used_baht ให้
         making_fee: parseFloat(form.making_fee) || 0,
+        fine_gram_used: fineGram,                    // 🟡 ตัดจาก 99.99% ในมือ
+        received_lines: toApiLines(recvBars),        // 🔁 แท่งที่ได้กลับ → เข้าตู้
         remark: form.remark,
       };
 
@@ -134,7 +163,7 @@ export default function WholesalerPickupPage() {
         throw new Error(detail?.detail ? String(detail.detail) : `บันทึกไม่สำเร็จ (${res.status})`);
       }
       notify("บันทึกเรียบร้อย", "success");
-      clearForm(); setBars(emptySelection());
+      clearForm(); setBars(emptySelection()); setRecvBars(emptySelection());
       navigate("/wholesaler-pickup-list");
     } catch (err) {
       notify((err as Error).message, "error");
@@ -143,7 +172,7 @@ export default function WholesalerPickupPage() {
     }
   };
 
-  const handleClear = () => { clearForm(); setDateEdited(false); setBars(emptySelection()); };
+  const handleClear = () => { clearForm(); setDateEdited(false); setBars(emptySelection()); setRecvBars(emptySelection()); };
 
   const handleDeleteWholesaler = async (id: number) => {
     setDeletingId(id);
@@ -229,7 +258,7 @@ export default function WholesalerPickupPage() {
             {new Date().toLocaleString("th-TH", { dateStyle: 'full', timeStyle: 'short' })}
           </Typography>
           <Typography sx={{ color: G.textMuted, fontSize: 12, mt: 0.5 }}>
-            นำทองแท่งไปแลกทองรูปพรรณ จ่ายค่ากำเหน็จให้ร้านส่ง
+            ฝากทองแท่ง 96.5% / 99.99% ไว้ที่ร้านส่ง แล้วหยิบรูปพรรณหรือแท่ง 96.5% กลับตามเนื้อทอง (ฝากกับหยิบแยกรายการได้)
           </Typography>
         </Box>
 
@@ -277,15 +306,55 @@ export default function WholesalerPickupPage() {
             </LocalizationProvider>
           </Grid>
 
-          {/* Section: น้ำหนัก */}
+          {/* ── จ่ายไป ── */}
           <Grid item xs={12}>
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, mt: 0.5 }}>
-              <Typography sx={{ ...labelSx, mb: 0, flexShrink: 0 }}>น้ำหนัก</Typography>
+              <Typography sx={{ ...labelSx, mb: 0, flexShrink: 0 }}>ฝาก / จ่ายไป</Typography>
+              <Typography sx={{ fontSize: 11.5, color: G.textFaint, flexShrink: 0 }}>เว้นว่างได้ ถ้าแค่มาหยิบของที่ฝากไว้</Typography>
+              <Box sx={{ flex: 1, height: '1px', bgcolor: G.border }} />
+            </Box>
+          </Grid>
+          <Grid item xs={12}>
+            <Typography sx={{ ...labelSx }}>ทองแท่ง 99.99% (แท่งละ 1 กิโล)</Typography>
+            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} alignItems={{ sm: 'center' }}>
+              <Stack direction="row" spacing={1}>
+                {[0, 1, 2, 3].map(n => (
+                  <Button key={n} variant="outlined" onClick={() => setForm(prev => ({ ...prev, fine_gram: n ? String(n * FINE_BAR_GRAM) : "" }))}
+                    sx={{ borderRadius: '10px', minWidth: 64, minHeight: 44, fontWeight: 600,
+                      borderColor: fineGram === n * FINE_BAR_GRAM ? G.accent : G.border,
+                      color: fineGram === n * FINE_BAR_GRAM ? G.accent : G.textSub,
+                      bgcolor: fineGram === n * FINE_BAR_GRAM ? alpha(G.accent, 0.08) : 'transparent' }}>
+                    {n === 0 ? 'ไม่ใช้' : `${n} กิโล`}
+                  </Button>
+                ))}
+              </Stack>
+              <TextField label="หรือกรอกกรัม" name="fine_gram" value={form.fine_gram} onChange={handleField}
+                type="number" inputProps={{ step: "0.01", min: 0 }} sx={{ ...inputSx, width: { xs: '100%', sm: 180 } }} />
+            </Stack>
+            <Typography sx={{ fontSize: 12, color: hand9999 != null && fineGram > hand9999 ? G.danger : G.textMuted, mt: 0.75 }}>
+              99.99% ในมือ: {hand9999 == null ? '-' : `${hand9999.toLocaleString()} ก. (${(hand9999 / FINE_BAR_GRAM).toLocaleString()} แท่ง)`}
+              {fineGram > 0 && ` · เทียบ 96.5% = ${(fineGram * FINE_TO_965).toFixed(2)} ก.`}
+            </Typography>
+          </Grid>
+          <Grid item xs={12}>
+            <Typography sx={{ ...labelSx }}>แท่ง 96.5% จากตู้ (ตัดสต๊อก)</Typography>
+            {!hasOpening && (
+              <Alert severity="info" sx={{ mb: 1.5 }}>ยังไม่ได้นับสต๊อกยกมา — ระบบยังไม่บล็อกถ้าเลือกเกินสต๊อก</Alert>
+            )}
+            <BarLinesEditor sizes={sizes} value={bars} onChange={setBars}
+              allowOther={false} stock={stock} warnOverStock={hasOpening} />
+          </Grid>
+
+          {/* ── ได้กลับ ── */}
+          <Grid item xs={12}>
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, mt: 1 }}>
+              <Typography sx={{ ...labelSx, mb: 0, flexShrink: 0 }}>หยิบได้กลับ</Typography>
+              <Typography sx={{ fontSize: 11.5, color: G.textFaint, flexShrink: 0 }}>เว้นว่างได้ ถ้าแค่ไปฝาก</Typography>
               <Box sx={{ flex: 1, height: '1px', bgcolor: G.border }} />
             </Box>
           </Grid>
           <Grid item xs={12} sm={6}>
-            <TextField fullWidth label="น้ำหนักทองที่หยิบ (บาท)" name="weight_baht"
+            <TextField fullWidth label="ทองรูปพรรณที่ได้ (บาท)" name="weight_baht"
               value={form.weight_baht} onChange={handleWeightChange}
               type="number" inputProps={{ step: "0.01", min: 0 }} sx={inputSx} />
           </Grid>
@@ -295,20 +364,46 @@ export default function WholesalerPickupPage() {
               InputProps={{ sx: { fontFamily: MONO, bgcolor: alpha(G.accent, 0.04) } }} />
           </Grid>
           <Grid item xs={12}>
-            <Typography sx={{ ...labelSx }}>แท่งจากตู้ที่เอาไปแลก (ตัดสต๊อก)</Typography>
-            {!hasOpening && (
-              <Alert severity="info" sx={{ mb: 1.5 }}>ยังไม่ได้นับสต๊อกยกมา — ระบบยังไม่บล็อกถ้าเลือกเกินสต๊อก</Alert>
-            )}
-            <BarLinesEditor sizes={sizes} value={bars} onChange={setBars}
-              allowOther={false} stock={stock} warnOverStock={hasOpening} />
+            <Typography sx={{ ...labelSx }}>แท่ง 96.5% ที่ได้กลับ (เข้าตู้)</Typography>
+            <BarLinesEditor sizes={sizes} value={recvBars} onChange={setRecvBars} allowOther={false} />
           </Grid>
+
+          {/* ── เทียบเนื้อทอง ── */}
+          {(given965 > 0 || received965 > 0 || (form.wholesaler_id != null && deposits[form.wholesaler_id])) && (
+            <Grid item xs={12}>
+              <Box sx={{ p: 2, borderRadius: '12px', bgcolor: G.brassLight, border: `1px solid ${G.brassBorder}` }}>
+                <Typography sx={{ ...labelSx, mb: 1 }}>ทองฝากที่ร้านส่ง (เทียบกรัม 96.5%)</Typography>
+                {(() => {
+                  const before = form.wholesaler_id != null ? (deposits[form.wholesaler_id] || 0) : 0;
+                  const after = before + given965 - received965;
+                  return (
+                    <Grid container spacing={1}>
+                      {[
+                        { l: 'ฝากค้างอยู่เดิม', v: before, c: G.textSub },
+                        { l: '+ ฝาก/จ่ายไป', v: given965, c: G.text },
+                        { l: '− หยิบกลับ', v: received965, c: G.text },
+                        { l: 'คงเหลือหลังบันทึก', v: after,
+                          c: Math.abs(after) < 0.5 ? G.success : after < 0 ? G.danger : G.accent },
+                      ].map(x => (
+                        <Grid item xs={6} sm={3} key={x.l}>
+                          <Typography sx={{ fontSize: 12, color: G.textMuted }}>{x.l}</Typography>
+                          <Typography sx={{ fontFamily: MONO, fontWeight: 700, fontSize: 17, color: x.c }}>
+                            {x.v.toFixed(2)}
+                          </Typography>
+                        </Grid>
+                      ))}
+                    </Grid>
+                  );
+                })()}
+                <Typography sx={{ fontSize: 12, color: G.textMuted, mt: 1 }}>
+                  คงเหลือ = ทองที่ร้านส่งยังติดเราอยู่ หยิบรอบหน้าได้ · ติดลบ = หยิบเกินที่ฝาก
+                </Typography>
+              </Box>
+            </Grid>
+          )}
+
           <Grid item xs={12} sm={6}>
-            <TextField fullWidth label="น้ำหนักทองแท่งที่ใช้แลก (บาท) — คำนวณอัตโนมัติ"
-              value={barTotals.baht ? barTotals.baht.toFixed(4) : ""} disabled sx={inputSx}
-              InputProps={{ sx: { fontFamily: MONO, bgcolor: alpha(G.accent, 0.04) } }} />
-          </Grid>
-          <Grid item xs={12} sm={6}>
-            <TextField fullWidth label="ค่ากำเหน็จ (บาท)" name="making_fee"
+            <TextField fullWidth label="ค่ากำเหน็จ (บาท) — เว้นว่างได้ถ้ายังไม่จ่าย" name="making_fee"
               value={form.making_fee} onChange={handleField}
               type="number" inputProps={{ step: "1", min: 0 }} sx={inputSx} />
           </Grid>

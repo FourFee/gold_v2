@@ -16,7 +16,7 @@ from sqlalchemy import asc, desc, func
 from sqlalchemy.orm import Session
 
 from database import get_db
-from models import PortTx
+from models import PortTx, WholesalerPickup
 from schemas import PortTxIn
 from bar_stock_service import (apply_withdraw_lines, items_for_port,
                                remove_port_moves, stock_summary)
@@ -24,8 +24,9 @@ from bar_stock_service import (apply_withdraw_lines, items_for_port,
 BKK_TZ = timezone(timedelta(hours=7))
 ORNAMENT_PURITY = 0.965          # ทองรูปพรรณ 96.5% (ใช้คำนวณ % ได้เนื้อทองคืนจากการหลอม)
 
-PORT_LABELS = {"965": "96.5% (บาท)", "9999": "99.99% (กรัม)"}
-PORT_UNITS = {"965": "บาท", "9999": "กรัม"}
+PORT_LABELS = {"965": "96.5% (บาท)", "9999": "99.99% (กรัม)", "9999h": "99.99% ในมือ (กรัม)"}
+PORT_UNITS = {"965": "บาท", "9999": "กรัม", "9999h": "กรัม"}
+FINE_BAR_GRAM = 1000.0           # แท่ง 99.99% ของร้าน แท่งละ 1 กิโล
 TYPE_LABELS = {
     "buy": "ซื้อบนเว็บ",
     "sell": "ขายบนเว็บ",
@@ -77,7 +78,10 @@ def _apply(db: Session, tx: PortTx, data: PortTxIn) -> None:
     tx.ornament_gram = data.ornament_gram if data.type == "melt" else None
     tx.ref_no = data.ref_no or ""
     tx.note = data.note or ""
-    if data.type == "withdraw":
+    if data.type == "withdraw" and data.port == "9999":
+        _remove_lines_if_any(db, tx)
+        tx.weight = -abs(float(data.weight))      # − พอร์ตเว็บ 99.99 → + ในมือ (นับใน hand_9999_balance)
+    elif data.type == "withdraw":
         if tx.id is None:
             tx.weight = 0.0
             db.add(tx)
@@ -85,6 +89,7 @@ def _apply(db: Session, tx: PortTx, data: PortTxIn) -> None:
         baht = apply_withdraw_lines(db, tx, data.lines)   # + ตู้ ตามขนาด
         tx.weight = -baht
     elif data.type == "adjust":
+        _remove_lines_if_any(db, tx)
         tx.weight = float(data.weight)
     else:
         tx.weight = SIGN[data.type] * abs(float(data.weight))
@@ -98,6 +103,24 @@ def _apply(db: Session, tx: PortTx, data: PortTxIn) -> None:
         tx.amount = round(w * data.price_per_unit, 2)
     else:
         tx.amount = None
+
+
+def _remove_lines_if_any(db: Session, tx: PortTx) -> None:
+    """แก้รายการเบิกแท่ง 96.5% เป็นประเภทอื่น → เอาแท่งที่เคยเพิ่มเข้าตู้ออก"""
+    if tx.id is not None and tx.type == "withdraw" and tx.port == "965":
+        remove_port_moves(db, tx)
+
+
+def hand_9999_balance(db: Session, exclude_pickup_id: Optional[int] = None) -> float:
+    """ทอง 99.99% ในมือ (กรัม) = ปรับยอด + เบิกจากพอร์ต 99.99 − ที่เอาไปแลกร้านส่ง"""
+    adj = db.query(func.coalesce(func.sum(PortTx.weight), 0.0)).filter(PortTx.port == "9999h").scalar() or 0.0
+    wd = db.query(func.coalesce(func.sum(PortTx.weight), 0.0)) \
+           .filter(PortTx.port == "9999", PortTx.type == "withdraw").scalar() or 0.0
+    q = db.query(func.coalesce(func.sum(WholesalerPickup.fine_gram_used), 0.0))
+    if exclude_pickup_id is not None:
+        q = q.filter(WholesalerPickup.id != exclude_pickup_id)
+    used = q.scalar() or 0.0
+    return round(adj - wd - used, 3)
 
 
 @router.post("/web-port/create")
@@ -137,8 +160,8 @@ def update_tx(id: int, data: PortTxIn, db: Session = Depends(get_db)):
     tx = db.query(PortTx).filter(PortTx.id == id).first()
     if tx is None:
         raise HTTPException(status_code=404, detail="ไม่พบรายการ")
-    if tx.type == "withdraw" and data.type != "withdraw":
-        remove_port_moves(db, tx)   # เคยเบิกแท่ง → เอาแท่งออกจากตู้ก่อน
+    if tx.type == "withdraw" and tx.port == "965" and not (data.type == "withdraw" and data.port == "965"):
+        remove_port_moves(db, tx)   # เคยเบิกแท่ง 96.5% → เอาแท่งออกจากตู้ก่อน
     _apply(db, tx, data)
     db.commit()
     db.refresh(tx)
@@ -150,8 +173,13 @@ def delete_tx(id: int, db: Session = Depends(get_db)):
     tx = db.query(PortTx).filter(PortTx.id == id).first()
     if tx is None:
         raise HTTPException(status_code=404, detail="ไม่พบรายการ")
-    if tx.type == "withdraw":
+    if tx.type == "withdraw" and tx.port == "965":
         remove_port_moves(db, tx)   # เอาแท่งที่เบิกออกจากตู้
+    if tx.type == "withdraw" and tx.port == "9999" or tx.port == "9999h":
+        # ลบรายการที่ทำให้ 99.99% ในมือลดลง → ห้ามติดลบ (เคยเอาไปแลกร้านส่งแล้ว)
+        after = hand_9999_balance(db) - (abs(tx.weight) if tx.type == "withdraw" else tx.weight)
+        if after < -1e-6:
+            raise HTTPException(status_code=400, detail=f"ลบไม่ได้: 99.99% ในมือจะติดลบ ({after:,.2f} ก.) เพราะทองนี้ถูกเอาไปแลกร้านส่งแล้ว")
     db.delete(tx)
     db.commit()
     return {"status": "deleted"}
@@ -200,18 +228,29 @@ def summary(period: Literal["day", "week", "month", "all"] = Query("month"),
     ]
 
     cabinet = stock_summary(db)
+    # 🏦 ทองที่ฝากไว้ที่ร้านส่ง (ยังเป็นของร้าน) — import ในฟังก์ชันกัน import วน
+    from routers.wholesaler import deposit_balances
+    deps = deposit_balances(db)
+    deposit_gram = round(sum(d["balance_965_gram"] for d in deps), 3)
+    deposit_shops = sum(1 for d in deps if abs(d["balance_965_gram"]) >= 0.5)
     pending = cabinet.get("pending_pickup") or {}
     port_965 = round(balances.get("965", 0.0), 4)
     return {
         "port_965": {"balance_baht": port_965, "avg_cost_per_baht": _avg_cost(db, "965")},
         "port_9999": {"balance_gram": round(balances.get("9999", 0.0), 3),
                       "avg_cost_per_gram": _avg_cost(db, "9999")},
+        "hand_9999": {"balance_gram": (h := hand_9999_balance(db)),
+                      "bars_1kg": round(h / FINE_BAR_GRAM, 3)},
         # ⚠️ ระบบค้างส่ง: บิลค้างรับตัดตู้ไปแล้วตั้งแต่ตอนขาย → ยอดตู้ = แท่งในตู้ − ที่ค้างส่ง (ติดลบได้)
         "cabinet_baht": cabinet["total_baht"],
         "pending_bills": pending.get("bills", 0),
         "pending_baht": pending.get("total_baht", 0.0),
         # ทองแท่ง 96.5% ที่เป็นของร้านจริง = พอร์ต + ตู้ (ตู้หักค้างส่งไว้แล้ว)
-        "net_965_baht": round(port_965 + cabinet["total_baht"], 4),
+        "wholesaler_deposit": {"balance_965_gram": deposit_gram,
+                               "balance_965_baht": round(deposit_gram / 15.244, 4),
+                               "shops": deposit_shops},
+        # ทอง 96.5% ของร้านสุทธิ = พอร์ต 96.5% + ตู้ (หักค้างส่งแล้ว) + ฝากไว้ที่ร้านส่ง
+        "net_965_baht": round(port_965 + cabinet["total_baht"] + deposit_gram / 15.244, 4),
         "period": period,
         "period_totals": period_rows,
     }

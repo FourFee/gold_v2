@@ -41,6 +41,7 @@ SOURCE_LABELS = {
     "exchange": "แลกเป็นรูปพรรณ",
     "wholesaler": "แลกกับร้านส่ง",
     "web_withdraw": "เบิกจากพอร์ตเว็บ",
+    "wholesaler_in": "รับแท่งจากร้านส่ง",
     "opening": "ยอดยกมา (นับครั้งแรก)",
     "adjust": "ปรับยอดจากการนับ",
 }
@@ -122,8 +123,11 @@ def _check_not_negative(db: Session, sizes: Dict[int, BarSize],
         raise HTTPException(status_code=400, detail="สต๊อกไม่พอ: " + ", ".join(problems))
 
 
-def _delete_moves(db: Session, owner_id: int, owner: str = "bar_gold") -> None:
-    for m in db.query(BarStockMove).filter(OWNER_COLS[owner] == owner_id).all():
+def _delete_moves(db: Session, owner_id: int, owner: str = "bar_gold", source: Optional[str] = None) -> None:
+    q = db.query(BarStockMove).filter(OWNER_COLS[owner] == owner_id)
+    if source is not None:
+        q = q.filter(BarStockMove.source == source)
+    for m in q.all():
         db.delete(m)
     db.flush()
 
@@ -191,8 +195,6 @@ def apply_pickup_lines(db: Session, pickup: WholesalerPickup, lines: Iterable) -
     รับเฉพาะขนาดมาตรฐาน (ไม่รับ "อื่นๆ") — ต้องเรียกหลัง db.flush() ให้ pickup.id มีค่า
     """
     lines = list(lines)
-    if not lines:
-        raise HTTPException(status_code=400, detail="ต้องเลือกแท่งที่เอาไปแลกอย่างน้อย 1 แท่ง")
     sizes = _sizes(db)
     new_delta: Dict[int, int] = defaultdict(int)
     for ln in lines:
@@ -203,7 +205,7 @@ def apply_pickup_lines(db: Session, pickup: WholesalerPickup, lines: Iterable) -
         new_delta[ln.size_id] -= ln.qty
 
     _check_not_negative(db, sizes, new_delta, pickup.id, owner="pickup")
-    _delete_moves(db, pickup.id, owner="pickup")
+    _delete_moves(db, pickup.id, owner="pickup", source="wholesaler")   # เฉพาะแท่งที่จ่ายออก
 
     total_gram = 0.0
     for ln in lines:
@@ -214,8 +216,51 @@ def apply_pickup_lines(db: Session, pickup: WholesalerPickup, lines: Iterable) -
     pickup.bar_used_baht = round(total_gram / BAR_BAHT_TO_GRAM, 4)
 
 
+def _received_by_size(db: Session, pickup_id: int) -> Dict[int, int]:
+    out: Dict[int, int] = defaultdict(int)
+    for m in db.query(BarStockMove).filter(BarStockMove.wholesaler_pickup_id == pickup_id,
+                                           BarStockMove.source == "wholesaler_in").all():
+        if m.size_id is not None:
+            out[m.size_id] += m.qty
+    return out
+
+
+def _check_can_take_back(db: Session, sizes: Dict[int, BarSize], take_back: Dict[int, int]) -> None:
+    """ลด/ลบแท่งที่เคยรับเข้าตู้ → ต้องยังมีแท่งเหลือในตู้ให้เอาออก"""
+    if not has_opening(db):
+        return
+    stock = stock_by_size(db)
+    problems = [f"{sizes[sid].label} ในตู้เหลือ {stock.get(sid, 0)} แท่ง (ต้องเอาออก {n})"
+                for sid, n in take_back.items()
+                if n > 0 and sid in sizes and sizes[sid].enforce_stock and stock.get(sid, 0) - n < 0]
+    if problems:
+        raise HTTPException(status_code=400, detail="แท่งที่รับมาถูกขาย/ใช้ไปแล้ว: " + ", ".join(problems))
+
+
+def apply_pickup_received_lines(db: Session, pickup: WholesalerPickup, lines: Iterable) -> float:
+    """แท่ง 96.5% ที่ร้านส่งให้กลับมา → เข้าตู้ตามขนาด (แทนของเดิม) คืนน้ำหนักรวม (กรัม)"""
+    lines = list(lines)
+    sizes = _sizes(db)
+    new: Dict[int, int] = defaultdict(int)
+    for ln in lines:
+        if ln.size_id is None or ln.size_id not in sizes:
+            raise HTTPException(status_code=400, detail="แท่งที่รับกลับต้องเป็นขนาดมาตรฐาน")
+        new[ln.size_id] += ln.qty
+    old = _received_by_size(db, pickup.id)
+    _check_can_take_back(db, sizes, {sid: old[sid] - new.get(sid, 0) for sid in old})
+    _delete_moves(db, pickup.id, owner="pickup", source="wholesaler_in")
+    total_gram = 0.0
+    for sid, qty in new.items():
+        gram = sizes[sid].weight_gram * qty
+        db.add(BarStockMove(date=pickup.pickup_date, wholesaler_pickup_id=pickup.id, size_id=sid,
+                            qty=qty, weight_gram=round(gram, 4), source="wholesaler_in"))
+        total_gram += gram
+    return round(total_gram, 4)
+
+
 def remove_pickup_moves(db: Session, pickup: WholesalerPickup) -> None:
-    """ลบรายการหยิบ → คืนแท่งเข้าสต๊อก"""
+    """ลบรายการหยิบ → คืนแท่งที่จ่ายเข้าตู้ และเอาแท่งที่รับมาออกจากตู้"""
+    _check_can_take_back(db, _sizes(db), dict(_received_by_size(db, pickup.id)))
     _delete_moves(db, pickup.id, owner="pickup")
 
 
@@ -243,6 +288,7 @@ def items_for_bills(db: Session, bill_ids: List[int], owner: str = "bar_gold") -
             # อื่นๆ: กรัมต่อแท่ง (ให้หน้าแก้ไขเติมกลับได้)
             "weight_gram_each": round(m.weight_gram / qty, 4) if qty else m.weight_gram,
             "in_stock": m.size_id is not None,
+            "source": m.source,
         })
     return out
 

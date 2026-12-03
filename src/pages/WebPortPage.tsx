@@ -26,7 +26,7 @@ dayjs.extend(utc);
 const MONO = '"JetBrains Mono", ui-monospace, monospace';
 
 type TxType = "buy" | "withdraw" | "melt" | "sell" | "adjust";
-type Port = "965" | "9999";
+type Port = "965" | "9999" | "9999h";
 type Period = "day" | "week" | "month" | "all";
 
 interface PortRow {
@@ -50,24 +50,28 @@ interface PortRow {
 interface Summary {
   port_965: { balance_baht: number; avg_cost_per_baht: number | null };
   port_9999: { balance_gram: number; avg_cost_per_gram: number | null };
+  hand_9999?: { balance_gram: number; bars_1kg: number };
   cabinet_baht: number;
   pending_bills: number;
   pending_baht: number;
   net_965_baht: number;
+  wholesaler_deposit?: { balance_965_gram: number; balance_965_baht: number; shops: number };
 }
 
 const TYPE_OPTIONS: { value: TxType; label: string; hint: string }[] = [
   { value: "buy", label: "ซื้อบนเว็บ", hint: "ทองเข้าพอร์ต (ยังไม่เข้าตู้)" },
-  { value: "withdraw", label: "เบิกแท่ง", hint: "ตัดพอร์ต 96.5% แล้วเพิ่มแท่งเข้าตู้ตามขนาด" },
+  { value: "withdraw", label: "เบิกแท่ง", hint: "96.5%: ตัดพอร์ตแล้วเพิ่มแท่งเข้าตู้ตามขนาด · 99.99%: ตัดพอร์ตแล้วมาอยู่ในมือ (แท่งละ 1 กิโล)" },
   { value: "melt", label: "หลอมเติมพอร์ต", hint: "ส่งรูปพรรณหลอมเป็น 99.99% แล้วเติมเข้าพอร์ต" },
   { value: "sell", label: "ขายบนเว็บ", hint: "ขายทองในพอร์ตออก" },
-  { value: "adjust", label: "ปรับยอด", hint: "ลงยอดยกมา หรือปรับให้ตรงกับยอดบนเว็บ (ใส่ − เพื่อลด)" },
+  { value: "adjust", label: "ปรับยอด", hint: "ลงยอดยกมา หรือปรับให้ตรงกับยอดจริง (ใส่ − เพื่อลด) · เลือก \"99.99% ในมือ\" สำหรับแท่งจริงที่ร้าน" },
 ];
 
 const fmt = (n: number | null | undefined, d = 2) =>
   n == null ? "-" : n.toLocaleString("th-TH", { minimumFractionDigits: 0, maximumFractionDigits: d });
 
 const unitOf = (p: Port) => (p === "965" ? "บาท" : "กรัม");
+const portShort = (p: Port) => (p === "965" ? "96.5%" : p === "9999" ? "99.99% เว็บ" : "99.99% ในมือ");
+const FINE_BAR_GRAM = 1000;   // แท่ง 99.99% แท่งละ 1 กิโล
 
 // แท่งเล็กที่เว็บไม่มีให้เบิก → ไม่แสดงในแท็บเบิกแท่ง (ยังขาย/นับสต๊อกได้ตามปกติในหน้าอื่น)
 const NOT_WITHDRAWABLE = ["g0_3", "g0_6", "g1", "s0_5"];   // 0.3 ก., 0.6 ก., 1 ก., ครึ่งสลึง
@@ -123,8 +127,9 @@ export default function WebPortPage() {
 
   const changeType = (t: TxType) => {
     setType(t);
-    if (t === "withdraw") setPort("965");   // เบิกแท่งได้เฉพาะพอร์ต 96.5%
+    if (t === "withdraw" && port === "9999h") setPort("965");   // เบิกจากพอร์ตเว็บเท่านั้น
     if (t === "melt") setPort("9999");      // หลอมเติมได้เฉพาะพอร์ต 99.99%
+    if (t !== "adjust" && port === "9999h") setPort("965");      // ในมือใช้ได้แค่ปรับยอด
   };
 
   const withdrawSizes = useMemo(() => sizes.filter((s) => !NOT_WITHDRAWABLE.includes(s.code)), [sizes]);
@@ -140,8 +145,9 @@ export default function WebPortPage() {
     setRefNo(""); setNote(""); setSel(emptySelection()); setDate("");
   };
 
+  const withdrawBars = type === "withdraw" && port === "965";   // เบิก 96.5% = เลือกขนาดแท่ง
   const validate = (): string | null => {
-    if (type === "withdraw") return toApiLines(sel).length ? null : "เลือกขนาดแท่งที่เบิกอย่างน้อย 1 แท่ง";
+    if (withdrawBars) return toApiLines(sel).length ? null : "เลือกขนาดแท่งที่เบิกอย่างน้อย 1 แท่ง";
     if (type === "adjust") return weight && w !== 0 ? null : "ใส่น้ำหนักที่ต้องการปรับ (+ เพิ่ม / − ลด)";
     if (!(w > 0)) return `ใส่น้ำหนัก (${unitOf(port)}) มากกว่า 0`;
     if (type === "melt" && !(og > 0)) return "ใส่น้ำหนักรูปพรรณที่ส่งหลอม (กรัม)";
@@ -156,11 +162,11 @@ export default function WebPortPage() {
       const body = {
         port, type,
         date: date ? dayjs(date).toISOString() : undefined,
-        weight: type === "withdraw" ? undefined : w,
+        weight: withdrawBars ? undefined : w,
         amount: amt > 0 ? amt : undefined,
         ornament_gram: type === "melt" ? og : undefined,
         ref_no: refNo, note,
-        lines: type === "withdraw" ? toApiLines(sel) : undefined,
+        lines: withdrawBars ? toApiLines(sel) : undefined,
       };
       const res = await fetch(`${API_BASE}/web-port/create`, {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
@@ -194,7 +200,7 @@ export default function WebPortPage() {
     reloadAll();
   };
 
-  const port965Low = summary != null && type === "withdraw" && totals.baht > summary.port_965.balance_baht + 1e-6;
+  const port965Low = summary != null && withdrawBars && totals.baht > summary.port_965.balance_baht + 1e-6;
 
   // ── การ์ดสรุปยอด (สไตล์เดียวกับหน้าอื่น) ──
   const StatCard = ({ label, value, unit, sub, color, onClick }: {
@@ -237,36 +243,52 @@ export default function WebPortPage() {
         <Typography sx={{ fontSize: 18, fontWeight: 600, color: G.text }}>พอร์ตทองบนเว็บ</Typography>
       </Stack>
 
-      {/* ── ยอดคงเหลือ ── */}
+      {/* ── ยอดคงเหลือ: แถวบน = ทองของร้านอยู่ที่ไหน / แถวล่าง = ตู้ ค้างส่ง และสุทธิ ── */}
       <Grid container spacing={2} mb={3}>
-        <Grid item xs={6} md={2.4}>
-          <StatCard label="พอร์ต 96.5%" unit="บาท"
+        <Grid item xs={6} md={3}>
+          <StatCard label="พอร์ต 96.5% เว็บ" unit="บาท"
             value={summary ? fmt(summary.port_965.balance_baht, 4) : "-"}
             sub={summary?.port_965.avg_cost_per_baht ? `ต้นทุนเฉลี่ย ${fmt(summary.port_965.avg_cost_per_baht)} ฿/บาท` : "ยังไม่มีต้นทุน"}
             color={summary && summary.port_965.balance_baht < 0 ? G.danger : G.accent} />
         </Grid>
-        <Grid item xs={6} md={2.4}>
-          <StatCard label="พอร์ต 99.99%" unit="กรัม"
+        <Grid item xs={6} md={3}>
+          <StatCard label="พอร์ต 99.99% เว็บ" unit="กรัม"
             value={summary ? fmt(summary.port_9999.balance_gram, 3) : "-"}
             sub={summary?.port_9999.avg_cost_per_gram ? `ต้นทุนเฉลี่ย ${fmt(summary.port_9999.avg_cost_per_gram)} ฿/กรัม` : "จากการหลอม / ปรับยอด"}
             color={summary && summary.port_9999.balance_gram < 0 ? G.danger : G.accent} />
         </Grid>
-        <Grid item xs={6} md={2.4}>
+        <Grid item xs={6} md={3}>
+          <StatCard label="99.99% ในมือ" unit="กรัม"
+            value={summary?.hand_9999 ? fmt(summary.hand_9999.balance_gram, 2) : "-"}
+            sub={summary?.hand_9999 ? `${fmt(summary.hand_9999.bars_1kg, 3)} แท่ง (แท่งละ 1 กิโล)` : undefined}
+            color={summary?.hand_9999 && summary.hand_9999.balance_gram < 0 ? G.danger : G.brass} />
+        </Grid>
+        <Grid item xs={6} md={3}>
+          <StatCard label="ฝากไว้ที่ร้านส่ง" unit="กรัม"
+            value={summary?.wholesaler_deposit ? fmt(summary.wholesaler_deposit.balance_965_gram, 2) : "-"}
+            sub={summary?.wholesaler_deposit
+              ? `≈ ${fmt(summary.wholesaler_deposit.balance_965_baht, 2)} บาท (96.5%) · ${summary.wholesaler_deposit.shops} ร้าน`
+              : undefined}
+            color={summary?.wholesaler_deposit && summary.wholesaler_deposit.balance_965_gram < -0.5 ? G.danger : G.accent}
+            onClick={() => navigate("/wholesaler-pickup-list")} />
+        </Grid>
+        <Grid item xs={6} md={3}>
           <StatCard label="แท่งในตู้" unit="บาท"
             value={summary ? fmt(summary.cabinet_baht, 4) : "-"} sub="หักทองที่ค้างส่งแล้ว"
             color={summary && summary.cabinet_baht < 0 ? G.danger : undefined}
             onClick={() => navigate("/bar-stock")} />
         </Grid>
-        <Grid item xs={6} md={2.4}>
+        <Grid item xs={6} md={3}>
           <StatCard label="ค้างส่งลูกค้า" unit="บาท"
             value={summary ? fmt(summary.pending_baht, 4) : "-"}
             sub={summary ? `${summary.pending_bills} บิล` : undefined}
             color={summary && summary.pending_bills > 0 ? G.warning : undefined}
             onClick={() => navigate("/bar-pending")} />
         </Grid>
-        <Grid item xs={12} md={2.4}>
+        <Grid item xs={12} md={6}>
           <StatCard label="ทอง 96.5% ของร้านสุทธิ" unit="บาท"
-            value={summary ? fmt(summary.net_965_baht, 4) : "-"} sub="พอร์ต 96.5% + ตู้"
+            value={summary ? fmt(summary.net_965_baht, 4) : "-"}
+            sub="พอร์ต 96.5% + ตู้ (หักค้างส่งแล้ว) + ฝากไว้ที่ร้านส่ง · ไม่รวม 99.99%"
             color={G.brass} />
         </Grid>
       </Grid>
@@ -291,17 +313,18 @@ export default function WebPortPage() {
               <Stack spacing={2}>
                 <Stack direction={{ xs: "column", sm: "row" }} spacing={2}>
                   <TextField select label="พอร์ต" size="small" value={port} sx={{ minWidth: 160, ...fieldSx }}
-                    disabled={type === "withdraw" || type === "melt"}
+                    disabled={type === "melt"}
                     onChange={(e) => setPort(e.target.value as Port)}>
-                    <MenuItem value="965">96.5% (บาท)</MenuItem>
-                    <MenuItem value="9999">99.99% (กรัม)</MenuItem>
+                    <MenuItem value="965">96.5% บนเว็บ (บาท)</MenuItem>
+                    <MenuItem value="9999">99.99% บนเว็บ (กรัม)</MenuItem>
+                    {type === "adjust" && <MenuItem value="9999h">99.99% ในมือ (กรัม)</MenuItem>}
                   </TextField>
                   <TextField label="วันที่ (เว้นว่าง = ตอนนี้)" type="datetime-local" size="small"
                     sx={{ ...fieldSx, width: { xs: "100%", sm: 260 } }}
                     value={date} onChange={(e) => setDate(e.target.value)} InputLabelProps={{ shrink: true }} />
                 </Stack>
 
-                {type === "withdraw" ? (
+                {withdrawBars ? (
                   <>
                     <BarLinesEditor sizes={withdrawSizes} value={sel} onChange={setSel} allowOther={false} stock={stock} />
                     {port965Low && (
@@ -321,9 +344,21 @@ export default function WebPortPage() {
                     <TextField
                       label={type === "melt" ? "99.99% ที่เว็บเติมให้ (กรัม)"
                         : type === "adjust" ? `ปรับ (${unitOf(port)}) ใส่ − เพื่อลด`
+                        : type === "withdraw" ? "น้ำหนัก 99.99% ที่เบิก (กรัม)"
                         : `น้ำหนัก (${unitOf(port)})`}
                       type="number" size="small" sx={{ ...fieldSx, width: { xs: "100%", sm: 436 } }}
                       value={weight} onChange={(e) => setWeight(e.target.value)} />
+                    {((type === "withdraw" && port === "9999") || port === "9999h") && (
+                      <Stack direction="row" spacing={1}>
+                        {[1, 2, 3].map(n => (
+                          <Button key={n} size="small" variant="outlined" onClick={() => setWeight(String(n * FINE_BAR_GRAM))}
+                            sx={{ borderRadius: "10px", borderColor: G.border, color: G.textSub, fontWeight: 600,
+                              "&:hover": { borderColor: G.accent, color: G.accent } }}>
+                            {n} แท่ง ({(n * FINE_BAR_GRAM).toLocaleString()} ก.)
+                          </Button>
+                        ))}
+                      </Stack>
+                    )}
                     {type === "melt" && og > 0 && w > 0 && (
                       <Box sx={{ p: 1.5, borderRadius: "10px", bgcolor: G.brassLight, border: `1px solid ${G.brassBorder}` }}>
                         <Typography sx={{ fontSize: 13, color: G.textSub }}>
@@ -401,10 +436,10 @@ export default function WebPortPage() {
                     <TableRow key={r.id} hover>
                       <TableCell sx={{ whiteSpace: "nowrap" }}>{dayjs.utc(r.date).local().format("DD/MM/YYYY HH:mm")}</TableCell>
                       <TableCell sx={{ whiteSpace: "nowrap" }}>
-                        <Chip size="small" label={r.type_label}
+                        <Chip size="small" label={r.type === "withdraw" && r.port === "9999" ? "เบิกมาไว้ในมือ" : r.type_label}
                           sx={{ ...typeColor(r.type), fontWeight: 600, borderRadius: "8px", mr: 0.75 }} />
                         <Typography component="span" sx={{ fontSize: 12, color: G.textMuted }}>
-                          {r.port === "965" ? "96.5%" : "99.99%"}
+                          {portShort(r.port)}
                         </Typography>
                       </TableCell>
                       <TableCell align="right" sx={{ whiteSpace: "nowrap" }}>

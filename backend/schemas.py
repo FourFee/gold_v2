@@ -129,18 +129,21 @@ class AllGoldTransactionsResponse(AllGoldTransactionsCreate):
 # 🌐 รายการพอร์ตทองบนเว็บ
 class PortTxIn(BaseModel):
     """
-    port 965  = บาททองคำ 96.5%  (weight หน่วยบาท)
-    port 9999 = ทอง 99.99%      (weight หน่วยกรัม)
+    port 965   = บาททองคำ 96.5% บนเว็บ  (weight หน่วยบาท)
+    port 9999  = ทอง 99.99% บนเว็บ      (weight หน่วยกรัม)
+    port 9999h = ทอง 99.99% ในมือ (แท่งจริงที่ร้าน, กรัม) — ใช้ได้แค่ปรับยอด
+                 ยอดในมือ = ปรับยอด + เบิกจากพอร์ต 99.99 − ที่เอาไปแลกร้านส่ง
 
     type:
       buy      ซื้อบนเว็บ          weight > 0  (+ พอร์ต)
       sell     ขายบนเว็บ          weight > 0  (− พอร์ต)
-      withdraw เบิกแท่งเข้าตู้      lines (ขนาด × จำนวน) — เฉพาะพอร์ต 965 (− พอร์ต, + ตู้)
+      withdraw เบิกแท่ง           965: lines (ขนาด × จำนวน) → − พอร์ต, + ตู้
+                                 9999: weight กรัม → − พอร์ตเว็บ, + 99.99% ในมือ
       melt     หลอมรูปพรรณเติมพอร์ต weight = กรัม 99.99 ที่เว็บเติมให้, ornament_gram = รูปพรรณที่ส่งหลอม
       adjust   ปรับยอดให้ตรงเว็บ    weight มีเครื่องหมาย (+ เพิ่ม / − ลด)
     """
     date: Optional[datetime] = None
-    port: Literal["965", "9999"]
+    port: Literal["965", "9999", "9999h"]
     type: Literal["buy", "sell", "withdraw", "melt", "adjust"]
     weight: Optional[float] = None
     price_per_unit: Optional[float] = Field(None, ge=0)
@@ -152,11 +155,13 @@ class PortTxIn(BaseModel):
 
     @model_validator(mode="after")
     def _check(self):
+        if self.port == "9999h" and self.type != "adjust":
+            raise ValueError("99.99% ในมือ ใช้ได้แค่ปรับยอด (เพิ่มเข้าโดยการเบิกจากพอร์ต 99.99%)")
         if self.type == "withdraw":
-            if self.port != "965":
-                raise ValueError("เบิกแท่งเข้าตู้ได้เฉพาะพอร์ต 96.5%")
-            if not self.lines:
+            if self.port == "965" and not self.lines:
                 raise ValueError("เบิกแท่ง ต้องเลือกขนาดแท่งและจำนวน")
+            if self.port == "9999" and (not self.weight or self.weight <= 0):
+                raise ValueError("ใส่น้ำหนัก 99.99% ที่เบิก (กรัม)")
         elif self.type == "melt":
             if self.port != "9999":
                 raise ValueError("หลอมรูปพรรณ เติมได้เฉพาะพอร์ต 99.99%")
