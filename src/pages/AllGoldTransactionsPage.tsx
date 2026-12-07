@@ -69,6 +69,11 @@ export default function AllGoldTransactionsPage() {
   const [editId, setEditId] = useState<number | null>(null);
   const [originalDateIso, setOriginalDateIso] = useState<string | null>(null);
 
+  // 📅 เพิ่มรายการใหม่ + ช่องวันที่ว่าง → ใส่วันนี้ให้อัตโนมัติ (แก้ไขรายการเดิมจะใช้วันที่ของรายการนั้น)
+  useEffect(() => {
+    if (!id && !form.date) setForm(f => ({ ...f, date: dayjs().format('YYYY-MM-DD') }));
+  }, [id, form.date, setForm]);
+
   useEffect(() => {
     if (!id) return;
     setEditId(parseInt(id));
@@ -121,7 +126,7 @@ export default function AllGoldTransactionsPage() {
         // โหมด create: วันเดียวกับวันนี้ → ใช้เวลาปัจจุบัน, วันอื่น → 12:00
         const now = dayjs();
         return (picked.isSame(now, 'day') ? now : picked.hour(12).minute(0).second(0)).toISOString();
-      })() : "",
+      })() : dayjs().toISOString(),   // ไม่ได้เลือกวันที่ → ใช้วันเวลาที่กดบันทึก
       redeem:         parseFloat(form.redeem        || "0"),
       interest:       parseFloat(form.interest      || "0"),
       pawn:           parseFloat(form.pawn          || "0"),

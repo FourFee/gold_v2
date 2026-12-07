@@ -69,6 +69,7 @@ export interface SummaryData {
   orn_sell_baht?: number; orn_trade_profit?: number; exchange_income?: number;
   orn_profit?: number; orn_incomplete_days?: number;
   diamond_net?: number; net_profit?: number;
+  orn_from_wholesaler_gram?: number; orn_melt_gram?: number;
 }
 
 export interface CalcResult {

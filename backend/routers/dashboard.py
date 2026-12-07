@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, Query, HTTPException
 from sqlalchemy.orm import Session
 from sqlalchemy import func, and_
 from database import get_db
-from models import BarGold, AllGoldTransaction, PortTx
+from models import BarGold, AllGoldTransaction, PortTx, WholesalerPickup
 from bar_stock_service import stock_summary
 from datetime import datetime, timedelta, timezone
 from collections import defaultdict
@@ -318,6 +318,11 @@ def get_summary(
         "orn_incomplete_days": orn_incomplete_days,
         "diamond_net": diamond_net,
         "net_profit": net_profit,
+        # 💍 รูปพรรณที่ไม่ได้ผ่านหน้าธุรกรรม (กรัม)
+        "orn_from_wholesaler_gram": sum(p.weight_gram or 0.0 for p in db.query(WholesalerPickup).filter(
+            WholesalerPickup.pickup_date >= start_date_obj, WholesalerPickup.pickup_date <= end_date_obj).all()),
+        "orn_melt_gram": sum(t.ornament_gram or 0.0 for t in db.query(PortTx).filter(
+            PortTx.type == "melt", PortTx.date >= start_date_obj, PortTx.date <= end_date_obj).all()),
     }
 
 
