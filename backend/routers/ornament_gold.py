@@ -2,6 +2,7 @@
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 from database import get_db
+from routers.tax_invoice import assert_not_invoiced  # 🧾 บิลที่ออกใบกำกับแล้วห้ามแก้/ลบ
 from models import OrnamentGold
 from schemas import OrnamentGoldCreate, OrnamentGoldCreateWithAml
 from routers.aml import create_aml_record, row_with_aml
@@ -50,6 +51,7 @@ def update_ornament_gold(id: int, data: OrnamentGoldCreate, db: Session = Depend
     obj = db.query(OrnamentGold).filter(OrnamentGold.id == id).first()
     if obj is None:
         raise HTTPException(status_code=404, detail="ไม่พบข้อมูล")
+    assert_not_invoiced(db, "ornament_gold", id)
     for key, value in data.model_dump().items():
         setattr(obj, key, value)
     db.commit()
@@ -61,6 +63,7 @@ def delete_ornament_gold(id: int, db: Session = Depends(get_db)):
     obj = db.query(OrnamentGold).filter(OrnamentGold.id == id).first()
     if obj is None:
         raise HTTPException(status_code=404, detail="ไม่พบข้อมูล")
+    assert_not_invoiced(db, "ornament_gold", id)
     db.delete(obj)
     db.commit()
     return {"status": "deleted"}

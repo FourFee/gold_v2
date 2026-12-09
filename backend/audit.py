@@ -25,6 +25,9 @@ from models import (
     AmlStrReport,
     BarStockMove,
     PortTx,
+    TaxInvoice,
+    TaxInvoiceBill,
+    TaxCustomer,
 )
 
 # Entity ที่จะ track — map class → ชื่อ entity ใน log
@@ -39,6 +42,9 @@ TRACKED = {
     AmlStrReport:         "aml_str_report",
     BarStockMove:         "bar_stock_move",   # 📦 ทุกการเข้า/ออก/นับสต๊อกทองแท่ง
     PortTx:               "port_tx",          # 🌐 พอร์ตทองบนเว็บ
+    TaxInvoice:           "tax_invoice",      # 🧾 ใบกำกับภาษี (ออก / ยกเลิก)
+    TaxInvoiceBill:       "tax_invoice_bill", # บิลที่อยู่ในใบกำกับ
+    TaxCustomer:          "tax_customer",     # ข้อมูลผู้ซื้อในใบกำกับ
 }
 
 

@@ -1,7 +1,7 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
-from routers import pawn, bar_gold, ornament_gold, dashboard, idcard, all_gold_transactions, print_receipt, gold_price, wholesaler, audit_log, search, aml, bar_stock, web_port
+from routers import pawn, bar_gold, ornament_gold, dashboard, idcard, all_gold_transactions, print_receipt, gold_price, wholesaler, audit_log, search, aml, bar_stock, web_port, tax_invoice
 from database import create_db
 from audit import install_listeners
 import os
@@ -39,6 +39,7 @@ app.include_router(search.router)
 app.include_router(aml.router)
 app.include_router(bar_stock.router)   # 📦 สต๊อกทองแท่งแยกขนาด
 app.include_router(web_port.router)    # 🌐 พอร์ตทองบนเว็บ (96.5% / 99.99%)
+app.include_router(tax_invoice.router) # 🧾 ใบกำกับภาษี/ใบเสร็จรับเงิน
 
 # ✅ Static files ไว้ท้ายสุดเสมอ
 frontend_path = "/var/www/html/frontend"

@@ -3,6 +3,7 @@ from fastapi import APIRouter, Depends, Query, HTTPException
 from sqlalchemy.orm import Session
 from sqlalchemy import desc, asc
 from database import get_db
+from routers.tax_invoice import assert_not_invoiced  # 🧾 บิลที่ออกใบกำกับแล้วห้ามแก้/ลบ
 from models import BarGold
 from schemas import BarGoldCreateWithAml, BarGoldUpdate, BarLineIn
 from routers.aml import create_aml_record, row_with_aml
@@ -96,6 +97,7 @@ def update_bar_gold(id: int, data: BarGoldUpdate, db: Session = Depends(get_db))
     bar_gold = db.query(BarGold).filter(BarGold.id == id).first()
     if bar_gold is None:
         raise HTTPException(status_code=404, detail="Not found")
+    assert_not_invoiced(db, "bar_gold", id)
     if bar_gold.mode not in ("buy", "sell"):
         raise HTTPException(status_code=400, detail="รายการแลกเปลี่ยน ให้แก้ที่หน้าประวัติการแลกเปลี่ยน")
 
@@ -129,6 +131,7 @@ def delete_bar_gold(id: int, db: Session = Depends(get_db)):
     bar_gold = db.query(BarGold).filter(BarGold.id == id).first()
     if bar_gold is None:
         raise HTTPException(status_code=404, detail="Not found")
+    assert_not_invoiced(db, "bar_gold", id)
     origins = db.query(BarGold).filter(BarGold.sold_back_bill_id == bar_gold.id).all()
     # คืน/ตัดสต๊อกของบิลนี้ออก (ลบบิลขายคืน → ยอดกลับไปติดลบเป็นทองค้างลูกค้าได้)
     remove_bill_moves(db, bar_gold, allow_oversell=bool(origins))

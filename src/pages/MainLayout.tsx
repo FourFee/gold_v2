@@ -19,6 +19,7 @@ import FactCheckOutlinedIcon    from "@mui/icons-material/FactCheckOutlined";
 import Inventory2OutlinedIcon   from "@mui/icons-material/Inventory2Outlined";
 import PendingActionsOutlinedIcon from "@mui/icons-material/PendingActionsOutlined";
 import PublicOutlinedIcon from "@mui/icons-material/PublicOutlined";
+import RequestQuoteOutlinedIcon from "@mui/icons-material/RequestQuoteOutlined";
 import { ColorModeContext } from "../layout/ThemeContext";
 import { makeG } from "../utils/dashboardTokens";
 import GlobalSearch from "../components/GlobalSearch";
@@ -55,6 +56,7 @@ const NAV = [
       { label: 'รายการธุรกรรม',       path: '/all-transactions-list',   Icon: FormatListBulletedIcon  },
       { label: 'รายการจำนำ',          path: '/pawn-list',               Icon: FormatListBulletedIcon  },
       { label: 'รายการหยิบจากร้านส่ง', path: '/wholesaler-pickup-list', Icon: StorefrontOutlinedIcon },
+      { label: 'รายงานภาษีขาย',        path: '/tax-invoice-report',     Icon: RequestQuoteOutlinedIcon },
     ],
   },
   {

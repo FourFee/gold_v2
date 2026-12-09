@@ -21,6 +21,7 @@ import AuditLogPage from "./pages/AuditLogPage";
 import BarStockPage from "./pages/BarStockPage";
 import PendingPickupPage from "./pages/PendingPickupPage";
 import WebPortPage from "./pages/WebPortPage";
+import TaxInvoiceReportPage from "./pages/TaxInvoiceReportPage";
 
 import ThemeContextProvider from "./layout/ThemeContext";
 
@@ -47,6 +48,7 @@ root.render(
               <Route path="/bar-stock" element={<BarStockPage />} />
               <Route path="/bar-pending" element={<PendingPickupPage />} />
               <Route path="/web-port" element={<WebPortPage />} />
+              <Route path="/tax-invoice-report" element={<TaxInvoiceReportPage />} />
             </Route>
           </Routes>
         </BrowserRouter>

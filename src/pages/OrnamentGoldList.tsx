@@ -27,6 +27,10 @@ import {
   type AmlExtra, type AmlRecord, type AmlTxInfo, type StrRecord,
 } from "../utils/amlFlow";
 import StrReportDialog from "../components/StrReportDialog";
+import TaxInvoiceDialog, { type TaxBill } from "../components/TaxInvoiceDialog";
+import { fetchTaxInvoiceMap, type TaxInvoiceRef } from "../utils/taxInvoice";
+import ReceiptLongIcon from "@mui/icons-material/ReceiptLong";
+import Checkbox from "@mui/material/Checkbox";
 
 dayjs.extend(utc);
 
@@ -58,6 +62,12 @@ export default function OrnamentGoldList() {
   const [amlMap, setAmlMap]         = useState<Map<number, AmlRecord>>(new Map());
   const [amlOpening, setAmlOpening] = useState<number | null>(null);
   const [strMap, setStrMap]         = useState<Map<number, StrRecord[]>>(new Map());
+  // 🧾 ใบกำกับภาษี: {bill id → ใบที่ออกแล้ว}, บิลที่ติ๊กเลือกไว้ออกใบรวม, บิลที่กำลังเปิดหน้าต่างออกใบ
+  const [taxMap, setTaxMap]         = useState<Map<number, TaxInvoiceRef>>(new Map());
+  const [taxSel, setTaxSel]         = useState<Set<number>>(new Set());
+  const [taxBills, setTaxBills]     = useState<TaxBill[]>([]);
+  const loadTaxMap = useCallback(() => { fetchTaxInvoiceMap("ornament_gold").then(setTaxMap).catch(() => setTaxMap(new Map())); }, []);
+  const toggleTaxSel = (id: number) => setTaxSel(s => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
   const [strTx, setStrTx]           = useState<AmlTxInfo | null>(null);
   const [strInitial, setStrInitial] = useState<AmlExtra>(AML_EXTRA_INITIAL);
   const [period, setPeriod]         = useState<Period>("month");
@@ -90,6 +100,12 @@ export default function OrnamentGoldList() {
     fetchAmlMap("ornament_gold").then(setAmlMap).catch(() => setAmlMap(new Map()));
     fetchStrMap("ornament_gold").then(setStrMap).catch(() => setStrMap(new Map()));
   }, [data]);
+  useEffect(() => { loadTaxMap(); }, [data, loadTaxMap]);
+  useEffect(() => { setTaxSel(new Set()); }, [mode]);
+  const toTaxBill = (item: typeof data[number]): TaxBill => ({
+    id: item.id, amount: Number(item.amount), weightGram: Number(item.weight) || 0,
+    customerName: `${item.firstname || ""} ${item.lastname || ""}`.trim(),
+  });
 
   // รายงานธุรกรรมที่มีเหตุอันควรสงสัย (ปปง.1-05-10)
   const openStrDialog = (item: typeof data[number], prefill?: AmlExtra) => {
@@ -241,6 +257,14 @@ export default function OrnamentGoldList() {
               '&:hover': { bgcolor: alpha(G.accent, 0.85) } }}>
             เพิ่มรายการ
           </Button>
+          {mode === 'buy' && taxSel.size > 0 && (
+            <Button size="small" startIcon={<ReceiptLongIcon sx={{ fontSize: 15 }} />}
+              onClick={() => setTaxBills(data.filter(d => taxSel.has(d.id)).map(toTaxBill))}
+              sx={{ color: '#fff', bgcolor: G.success, borderRadius: '8px', fontWeight: 600, fontSize: 13, px: 2,
+                '&:hover': { bgcolor: alpha(G.success, 0.85) } }}>
+              ออกใบกำกับภาษี ({taxSel.size} บิล)
+            </Button>
+          )}
           <Button size="small" startIcon={<Refresh sx={{ fontSize: 15 }} />} onClick={fetchData}
             sx={{ color: G.textSub, border: `1px solid ${G.border}`, borderRadius: '8px',
               bgcolor: G.paper, fontWeight: 500, fontSize: 13, px: 2,
@@ -325,6 +349,7 @@ export default function OrnamentGoldList() {
           <Table sx={{ minWidth: { xs: 520, md: 800 } }}>
             <TableHead>
               <TableRow>
+                {mode === 'buy' && <TableCell padding="checkbox" sx={thSx} />}
                 {[
                   { label: 'วันที่' },
                   { label: 'ชื่อ' },
@@ -348,7 +373,7 @@ export default function OrnamentGoldList() {
             <TableBody>
               {displayedData.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={10} align="center" sx={{ py: 8, color: G.textMuted }}>
+                  <TableCell colSpan={mode === 'buy' ? 11 : 10} align="center" sx={{ py: 8, color: G.textMuted }}>
                     <SearchIcon sx={{ fontSize: 40, mb: 1, opacity: .4, display: 'block', mx: 'auto' }} />
                     <Typography sx={{ fontSize: 14, color: G.textMuted }}>
                       {search ? `ไม่พบ "${search}"` : 'ยังไม่มีข้อมูล'}
@@ -362,6 +387,14 @@ export default function OrnamentGoldList() {
                   '&:last-child td': { borderBottom: 0 },
                   '& td': { borderColor: G.border, px: 2, py: 1.25 },
                 }}>
+                  {mode === 'buy' && (
+                    <TableCell padding="checkbox">
+                      <Tooltip title={taxMap.has(item.id) ? `อยู่ในใบกำกับเลขที่ ${taxMap.get(item.id)!.number} แล้ว` : "เลือกเพื่อออกใบกำกับรวม"} arrow>
+                        <span><Checkbox size="small" checked={taxSel.has(item.id)} disabled={taxMap.has(item.id) || editIndex !== null}
+                          onChange={() => toggleTaxSel(item.id)} sx={{ color: G.textMuted, '&.Mui-checked': { color: G.success } }} /></span>
+                      </Tooltip>
+                    </TableCell>
+                  )}
                   <TableCell>
                     {editIndex === i ? (
                       <TextField size="small" name="date" type="date" value={form.date || ''} onChange={handleChange} sx={{ minWidth: 140 }} />
@@ -466,6 +499,18 @@ export default function OrnamentGoldList() {
                           </IconButton>
                         </Tooltip>
                       )}
+                      {editIndex === null && mode === 'buy' && (() => {
+                        const inv = taxMap.get(item.id);
+                        return (
+                          <Tooltip title={inv ? `ใบกำกับภาษีเลขที่ ${inv.number} (พิมพ์ซ้ำ / ยกเลิก)` : "ออกใบกำกับภาษี (บิลนี้บิลเดียว)"} arrow>
+                            <IconButton size="small" onClick={() => setTaxBills([toTaxBill(item)])}
+                              sx={{ color: inv ? G.success : G.textMuted, bgcolor: alpha(inv ? G.success : G.textMuted, 0.1), borderRadius: '7px',
+                                '&:hover': { bgcolor: alpha(G.accent, 0.16), color: G.accent } }}>
+                              <ReceiptLongIcon sx={{ fontSize: 16 }} />
+                            </IconButton>
+                          </Tooltip>
+                        );
+                      })()}
                       {editIndex === null && amlMap.get(item.id)?.status === "report" && (() => {
                         const rec = amlMap.get(item.id)!;
                         return (
@@ -506,6 +551,7 @@ export default function OrnamentGoldList() {
               ))}
               {displayedData.length > 0 && (
                 <TableRow sx={{ bgcolor: alpha(G.accent, 0.04), '& td': { borderTop: `1px solid ${G.border}`, py: 1.5, px: 2 } }}>
+                  {mode === 'buy' && <TableCell />}
                   <TableCell colSpan={4}>
                     <Typography sx={{ fontSize: 13, fontWeight: 600, color: G.textSub }}>รวม {filteredData.length} รายการ</Typography>
                   </TableCell>
@@ -540,6 +586,10 @@ export default function OrnamentGoldList() {
           />
         </Box>
       </Paper>
+
+      <TaxInvoiceDialog open={taxBills.length > 0} onClose={() => setTaxBills([])} entity="ornament_gold" bills={taxBills}
+        existing={taxBills.length === 1 ? taxMap.get(taxBills[0].id) : undefined}
+        onChanged={() => { loadTaxMap(); setTaxSel(new Set()); }} notify={notify} />
 
       <StrReportDialog open={!!strTx} onClose={() => setStrTx(null)} tx={strTx}
         existing={strTx ? strMap.get(strTx.id) ?? [] : []} initialExtra={strInitial} notify={notify}

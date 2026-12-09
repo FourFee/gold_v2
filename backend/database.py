@@ -35,6 +35,10 @@ _ADDED_COLUMNS = {
     "bar_stock_move": {
         "port_tx_id": "INTEGER",
     },
+    # 🧾 ใบกำกับภาษี: ค่าแรงทองแท่ง (คิด VAT แยก)
+    "tax_invoices": {
+        "labor_fee": "FLOAT NOT NULL DEFAULT 0",
+    },
 }
 
 

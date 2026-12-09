@@ -27,6 +27,13 @@ const ENTITY_LABEL: Record<string, string> = {
   all_gold_transactions: 'ธุรกรรมทั้งหมด',
   wholesaler_pickup: 'หยิบจากร้านส่ง',
   wholesaler: 'ร้านส่ง',
+  bar_stock_move: 'สต๊อกทองแท่ง',
+  port_tx: 'พอร์ตทองบนเว็บ',
+  aml_report: 'รายงาน ปปง.',
+  aml_str_report: 'รายงาน ปปง. (STR)',
+  tax_invoice: 'ใบกำกับภาษี',
+  tax_invoice_bill: 'บิลในใบกำกับภาษี',
+  tax_customer: 'ผู้ซื้อ (ใบกำกับ)',
 };
 
 const ACTION_COLOR = (action: string, G: ReturnType<typeof makeG>) => {

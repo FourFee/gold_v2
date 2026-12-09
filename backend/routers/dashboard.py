@@ -30,6 +30,14 @@ def get_sortable_period_key(date: datetime, period: str):
     else: # month
         return date.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
 
+def _parse_date(value: str, fmt: str = "%Y-%m-%d") -> datetime:
+    """อ่านวันที่จาก query — ผิดรูปแบบตอบ 400 พร้อมข้อความ แทน error 500"""
+    try:
+        return datetime.strptime(value, fmt)
+    except (ValueError, TypeError):
+        raise HTTPException(400, f"รูปแบบวันที่ไม่ถูกต้อง: {value!r} (ต้องเป็น YYYY-MM-DD)")
+
+
 # 🌐 บิลทองแท่งเก่าที่ร้านลงชื่อตัวเองแทนการซื้อ/ขายกับเว็บ (ก่อนมีหน้าพอร์ตเว็บ)
 #    ชื่อ "จินดา" + นามสกุลว่าง/จินดา/จา/-/. หรือชื่อเว็บ Cs, Classic
 #    ซื้อเข้า = ซื้อจากเว็บ · ขายออก = ขายคืนเว็บ — แยกแค่ตอนสรุป ไม่แก้ข้อมูลและไม่กระทบสต๊อกตู้
@@ -74,18 +82,18 @@ def get_summary(
     if all_range:
         pass
     elif start_date and end_date:
-        start_date_obj = datetime.strptime(start_date, '%Y-%m-%d')
-        end_date_obj = datetime.strptime(end_date, '%Y-%m-%d').replace(hour=23, minute=59, second=59)
+        start_date_obj = _parse_date(start_date, '%Y-%m-%d')
+        end_date_obj = _parse_date(end_date, '%Y-%m-%d').replace(hour=23, minute=59, second=59)
     
     # 2. ถ้ามีพารามิเตอร์เฉพาะเจาะจงตาม period
     elif period == "day" and (specific_date or date_str):
         date_to_use = specific_date if specific_date else date_str
-        start_date_obj = datetime.strptime(date_to_use, '%Y-%m-%d')
+        start_date_obj = _parse_date(date_to_use, '%Y-%m-%d')
         end_date_obj = start_date_obj.replace(hour=23, minute=59, second=59)
     
     elif period == "week" and week_start and week_end:
-        start_date_obj = datetime.strptime(week_start, '%Y-%m-%d')
-        end_date_obj = datetime.strptime(week_end, '%Y-%m-%d').replace(hour=23, minute=59, second=59)
+        start_date_obj = _parse_date(week_start, '%Y-%m-%d')
+        end_date_obj = _parse_date(week_end, '%Y-%m-%d').replace(hour=23, minute=59, second=59)
     
     elif period == "month" and month and year:
         start_date_obj = datetime(year, month, 1)
@@ -96,7 +104,7 @@ def get_summary(
     
     # 3. ถ้ามีแค่ date_str อย่างเดียว (จาก frontend)
     elif date_str:
-        selected_date = datetime.strptime(date_str, '%Y-%m-%d')
+        selected_date = _parse_date(date_str, '%Y-%m-%d')
         
         if period == "day":
             start_date_obj = selected_date.replace(hour=0, minute=0, second=0, microsecond=0)
@@ -375,12 +383,12 @@ def get_all_transactions_graph_data(
 
     # 1. ถ้ามี start_date และ end_date จาก frontend
     if start_date and end_date:
-        start_date_for_query = datetime.strptime(start_date, '%Y-%m-%d')
-        end_date_for_query = datetime.strptime(end_date, '%Y-%m-%d')
+        start_date_for_query = _parse_date(start_date, '%Y-%m-%d')
+        end_date_for_query = _parse_date(end_date, '%Y-%m-%d')
         selected_date = end_date_for_query
     # 2. ถ้ามีแค่ date_str
     elif date_str:
-        selected_date = datetime.strptime(date_str, '%Y-%m-%d')
+        selected_date = _parse_date(date_str, '%Y-%m-%d')
     # 3. Default
     else:
         selected_date = datetime.today().replace(hour=0, minute=0, second=0, microsecond=0)
@@ -592,7 +600,7 @@ CASH_OUT_FIELDS = {
 
 def _parse_day(value: str, field_name: str):
     try:
-        return datetime.strptime(value, '%Y-%m-%d').date()
+        return _parse_date(value, '%Y-%m-%d').date()
     except (ValueError, TypeError):
         raise HTTPException(status_code=400, detail=f"{field_name} ต้องเป็นรูปแบบ YYYY-MM-DD")
 
