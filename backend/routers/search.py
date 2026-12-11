@@ -11,7 +11,8 @@ Global search across all transactional tables.
 """
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session, joinedload
-from sqlalchemy import desc, or_, and_, true
+import unicodedata
+from sqlalchemy import desc, or_, and_, true, func
 from pydantic import BaseModel
 from datetime import datetime, date as date_type, timedelta, timezone
 from typing import List, Optional, Tuple
@@ -44,14 +45,31 @@ class SearchResults(BaseModel):
 
 
 def _name_filter(model, q: str):
-    pattern = f"%{q}%"
-    return or_(
-        model.firstname.ilike(pattern),
-        model.lastname.ilike(pattern),
-        model.idcard.ilike(pattern),
-        model.phone.ilike(pattern),
-        model.remark.ilike(pattern),
-    )
+    """แยกคำด้วยช่องว่าง — ทุกคำต้องเจอในช่องใดช่องหนึ่ง ("สมชาย ใจดี" เจอทั้งชื่อ+นามสกุล)
+    "#123" = เลขบิลตรงตัว · ตัวเลขล้วน = เลขบิล หรือเลขบัตร/เบอร์ที่มีเลขนี้ (มีขีดก็เจอ)"""
+    q = unicodedata.normalize("NFC", q).replace("\u0e4d\u0e32", "\u0e33")
+    clauses = []
+    for t in q.split():
+        if t.startswith("#") and t[1:].isdigit():
+            clauses.append(model.id == int(t[1:]))
+            continue
+        pattern = f"%{t}%"
+        ors = [
+            model.firstname.ilike(pattern),
+            model.lastname.ilike(pattern),
+            model.idcard.ilike(pattern),
+            model.phone.ilike(pattern),
+            model.remark.ilike(pattern),
+        ]
+        digits = t.replace("-", "")
+        if digits.isdigit():
+            dp = f"%{digits}%"
+            ors += [func.replace(model.phone, "-", "").like(dp),
+                    func.replace(model.idcard, "-", "").like(dp)]
+            if len(digits) <= 7:
+                ors.append(model.id == int(digits))
+        clauses.append(or_(*ors))
+    return and_(*clauses) if clauses else true()
 
 
 def _date_range_utc(d: date_type) -> Tuple[datetime, datetime]:
@@ -123,10 +141,10 @@ def global_search(
                 entity=target,
                 id=r.id,
                 title=f"{r.firstname or ''} {r.lastname or ''}".strip() or "—",
-                subtitle=formatter(r),
+                subtitle=f"#{r.id} · " + formatter(r),
                 date=r.date,
                 route=route,
-                query=q,
+                query=f"#{r.id}",          # กดแล้วหน้ารายการเปิดบิลนี้ตรงตัว (สลับแท็บ/ช่วงเวลาให้เอง)
             )
             for r in rows
         ]

@@ -19,7 +19,7 @@ import { API_BASE, GOLD_BAHT_TO_GRAM_BAR } from "../config";
 import BarLinesEditor, { selectionFromItems, selectionTotals, toApiLines, useBarSizes, type BarItem, type BarSelection } from "../components/BarLinesEditor";
 import { useNotify } from "../hooks/useNotify";
 import { makeG } from "../utils/dashboardTokens";
-import { dateHaystack, buildSearchFilter } from "../utils/listFilter";
+import { dateHaystack, buildSearchFilter, billTag } from "../utils/listFilter";
 import { BarGoldRecord } from "../types";
 import PeriodNavigator, { Period, isInPeriod } from "../components/PeriodNavigator";
 import { usePrint } from "../components/ReceiptPrint";
@@ -180,30 +180,38 @@ export default function BarGoldList() {
   };
 
   // BarGoldList.tsx (บรรทัด 87-97)
-  const filteredData = useMemo(() => {
+  // 🔍 มีคำค้น → ค้นทุกช่วงเวลา (ไม่สนเดือนที่เลือก) · ไม่มีคำค้น → แสดงตามช่วงเวลาเหมือนเดิม
+  const searching = search.trim() !== "";
+  const searchMatches = useMemo(() => {
     const matches = buildSearchFilter(search);
-    
     return data.filter(item => {
-      if (item.mode !== mode) return false;
-
-      // แปลง item.date เป็น Local Time ก่อน เพื่อให้เทียบช่วงเวลาตามเขตเวลาผู้ใช้
       const localDate = dayjs.utc(item.date).local().format();
-      if (!isInPeriod(localDate, period, selectedDate)) return false;
-
-      const hay = [
+      if (!searching && !isInPeriod(localDate, period, selectedDate)) return false;
+      return matches([
+        billTag(item.id),
         dateHaystack(localDate),
         item.firstname,
         item.lastname,
+        `${item.firstname || ''}${item.lastname || ''}`,   // พิมพ์ชื่อติดนามสกุลก็เจอ
         item.idcard,
         item.phone,
         item.address,
         item.remark,
-        (item.items || []).map(it => it.label).join(' ')
-      ].join(' | ').toLowerCase();
-
-      return matches(hay);
+        String(item.amount ?? ''),
+        (item.items || []).map(it => it.label).join(' '),
+      ].join(' | '));
     });
-  }, [data, mode, search, period, selectedDate]);
+  }, [data, search, searching, period, selectedDate]);
+
+  const filteredData = useMemo(() => searchMatches.filter(item => item.mode === mode), [searchMatches, mode]);
+  const otherMode: "buy" | "sell" = mode === "buy" ? "sell" : "buy";
+  const otherCount = searching ? searchMatches.length - filteredData.length : 0;
+
+  // ค้นแล้วแท็บนี้ไม่เจอ แต่อีกแท็บเจอ → สลับแท็บให้เอง (เช่นกดมาจากช่องค้นหาด้านบน)
+  useEffect(() => {
+    if (searching && filteredData.length === 0 && otherCount > 0) { setMode(otherMode); setPage(0); }
+  }, [searching, filteredData.length, otherCount, otherMode]);
+  useEffect(() => { setPage(0); }, [search]);
 
   const displayedData = filteredData.slice(page * rowsPerPage, page * rowsPerPage + rowsPerPage);
 
@@ -438,7 +446,7 @@ export default function BarGoldList() {
           </Box>
 
           {/* Search */}
-          <TextField variant="outlined" placeholder="ค้นหา ชื่อ, เลขบัตร, เบอร์..." value={search}
+          <TextField variant="outlined" placeholder="ค้นหา ชื่อ, เลขบิล #123, เลขบัตร, เบอร์..." value={search}
             onChange={e => setSearch(e.target.value)} size="small"
             sx={{ width: { xs: '100%', sm: 320 },
               '& .MuiOutlinedInput-root': { borderRadius: '10px', bgcolor: G.bg, fontSize: 13,
@@ -458,6 +466,20 @@ export default function BarGoldList() {
           />
         </Box>
       </Paper>
+
+      {/* 🔍 แถบบอกผลการค้นหา */}
+      {searching && (
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap', mb: 1.5, fontSize: 12.5, color: G.textMuted }}>
+          <span>ค้นหา "{search.trim()}" ทุกช่วงเวลา · เจอ {filteredData.length} บิลในแท็บนี้</span>
+          {otherCount > 0 && (
+            <Box component="button" onClick={() => { setMode(otherMode); setPage(0); }}
+              sx={{ border: `1px solid ${G.accent}`, color: G.accent, bgcolor: 'transparent', borderRadius: '8px',
+                px: 1.25, py: 0.25, fontSize: 12.5, fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit' }}>
+              เจออีก {otherCount} บิลในแท็บ{otherMode === 'buy' ? 'ขายออก' : 'ซื้อเข้า'} →
+            </Box>
+          )}
+        </Box>
+      )}
 
       {/* ── Table ── */}
       <Paper sx={{ ...paperSx, mb: 2 }} elevation={0}>
@@ -566,7 +588,7 @@ export default function BarGoldList() {
                           {dayjs.utc(item.date).local().format('DD/MM/YY')}
                         </Typography>
                         <Typography sx={{ fontSize: 11, color: G.textMuted, fontFamily: MONO }}>
-                          {dayjs.utc(item.date).local().format('HH:mm')}
+                          {dayjs.utc(item.date).local().format('HH:mm')} · #{item.id}
                         </Typography>
                       </TableCell>
                       <TableCell><Typography sx={{ fontSize: 13, color: G.text }}>{item.firstname}</Typography></TableCell>

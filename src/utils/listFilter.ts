@@ -45,9 +45,24 @@ export function dateHaystack(date?: string | null): string {
   ].join(' ');
 }
 
+/**
+ * ทำข้อความให้เทียบกันได้: ตัวพิมพ์เล็ก, Unicode NFC, สระอำ 2 แบบ (ํ+า / ำ) ให้เป็นแบบเดียว,
+ * ตัดตัวอักษรล่องหน (zero-width) ที่ติดมาจากเครื่องอ่านบัตร/copy-paste
+ */
+export function normalizeText(s: string): string {
+  return (s || '')
+    .normalize('NFC')
+    .replace(/\u0e4d\u0e32/g, '\u0e33')
+    .replace(/[\u200b-\u200d\ufeff]/g, '')
+    .toLowerCase();
+}
+
+/** ใส่ใน haystack เพื่อให้ค้นเลขบิลแบบตรงตัวได้ด้วย "#123" (ไม่ไปเจอ #1234) */
+export const billTag = (id?: number | null) => (id ? ` #${id} ` : '');
+
 export function buildSearchFilter(search: string): (haystack: string) => boolean {
   const cleanSearch = typeof search === 'string' ? search : String(search ?? '');
-  const terms = cleanSearch.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const terms = normalizeText(cleanSearch).trim().split(/\s+/).filter(Boolean);
 
   if (DEBUG && terms.length > 0) {
     console.log('[search] terms:', terms);
@@ -57,7 +72,11 @@ export function buildSearchFilter(search: string): (haystack: string) => boolean
 
   return (haystack: string) => {
     if (!haystack) return false;
-    const hay = haystack.toLowerCase();
-    return terms.every(t => hay.includes(t));
+    const hay = ` ${normalizeText(haystack).replace(/\|/g, ' ')} `;
+    const compact = hay.replace(/[-\s]/g, '');          // เบอร์/เลขบัตรที่มีหรือไม่มีขีดก็เจอ
+    return terms.every(t => {
+      if (/^#\d+$/.test(t)) return hay.includes(` ${t} `);   // #เลขบิล = ตรงตัว
+      return hay.includes(t) || compact.includes(t.replace(/-/g, ''));
+    });
   };
 }
