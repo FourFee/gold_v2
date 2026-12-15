@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from typing import Dict, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, Field
 from sqlalchemy import desc, func
 from sqlalchemy.orm import Session
 
@@ -51,7 +52,33 @@ def list_sizes(db: Session = Depends(get_db)):
     sizes = db.query(BarSize).filter(BarSize.active).order_by(BarSize.sort_order, BarSize.id).all()
     return [{"id": s.id, "code": s.code, "label": s.label,
              "weight_gram": s.weight_gram, "weight_baht": s.weight_baht,
-             "enforce_stock": bool(s.enforce_stock)} for s in sizes]
+             "enforce_stock": bool(s.enforce_stock),
+             "min_qty": int(s.min_qty or 0), "target_qty": int(s.target_qty or 0)} for s in sizes]
+
+
+class SizeLevelsIn(BaseModel):
+    min_qty: int = Field(..., ge=0)
+    target_qty: int = Field(..., ge=0)
+
+
+@router.put("/bar-stock/sizes/{id}/levels")
+def update_size_levels(id: int, data: SizeLevelsIn, db: Session = Depends(get_db)):
+    """ตั้งระดับเตือนสต๊อกต่ำ (min_qty) และยอดเป้าหมายที่ควรเติม (target_qty) ของแต่ละขนาด"""
+    if data.target_qty < data.min_qty:
+        raise HTTPException(status_code=400, detail="target_qty ต้องมากกว่าหรือเท่ากับ min_qty")
+    size = db.query(BarSize).filter(BarSize.id == id).first()
+    if size is None:
+        raise HTTPException(status_code=404, detail="ไม่พบขนาดแท่ง")
+    size.min_qty = data.min_qty
+    size.target_qty = data.target_qty
+    db.commit()
+    db.refresh(size)
+    return {
+        "id": size.id, "code": size.code, "label": size.label,
+        "weight_gram": size.weight_gram, "weight_baht": size.weight_baht,
+        "enforce_stock": bool(size.enforce_stock),
+        "min_qty": int(size.min_qty or 0), "target_qty": int(size.target_qty or 0),
+    }
 
 
 @router.get("/bar-stock")

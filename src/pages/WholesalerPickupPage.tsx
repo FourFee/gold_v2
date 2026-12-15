@@ -21,6 +21,7 @@ import { useNotify } from "../hooks/useNotify";
 import { usePersistedForm } from "../hooks/usePersistedForm";
 import { makeG } from "../utils/dashboardTokens";
 import { Wholesaler } from "../types";
+import type { DepositAging, AgingBucket } from "../types/barStock";
 import BarLinesEditor, { emptySelection, selectionTotals, toApiLines, useBarSizes, type BarSelection } from "../components/BarLinesEditor";
 
 const MONO = '"JetBrains Mono", ui-monospace, monospace';

@@ -3,50 +3,23 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  Alert, Box, Button, Chip, CircularProgress, FormControl, InputLabel, MenuItem, Paper, Select,
+  Alert, Box, Button, Chip, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle,
+  FormControl, InputLabel, MenuItem, Paper, Select,
   Snackbar, Stack, Table, TableBody, TableCell, TableHead, TableRow, TextField, Typography,
 } from "@mui/material";
 import InventoryIcon from "@mui/icons-material/Inventory";
 import FactCheckIcon from "@mui/icons-material/FactCheck";
+import TuneIcon from "@mui/icons-material/Tune";
 import dayjs from "dayjs";
 import utc from "dayjs/plugin/utc";
 import { API_BASE } from "../config";
 import { useTheme } from "@mui/material/styles";
 import { makeG } from "../utils/dashboardTokens";
+import type { StockRow, StockData, BarSizeInfo } from "../types/barStock";
 
 const MONO = '"JetBrains Mono", ui-monospace, monospace';
 
 dayjs.extend(utc);
-
-interface StockRow {
-  size_id: number;
-  label: string;
-  weight_gram: number;
-  qty: number;
-  /** แท่งที่ลูกค้าจ่ายแล้ว ยังไม่มารับ (ยังวางอยู่ในตู้ แต่ตัดสต๊อกไปแล้ว) */
-  reserved?: number;
-  /** จำนวนที่ควรมีในตู้จริง = qty + reserved */
-  on_shelf?: number;
-  enforce_stock?: boolean;
-  total_gram: number;
-  total_baht: number;
-}
-
-interface PendingPickup {
-  bills: number;
-  pieces: number;
-  total_gram: number;
-  total_baht: number;
-}
-
-interface StockData {
-  has_opening: boolean;
-  last_count_date: string | null;
-  pending_pickup?: PendingPickup;
-  sizes: StockRow[];
-  total_gram: number;
-  total_baht: number;
-}
 
 interface Move {
   id: number;
@@ -81,6 +54,13 @@ export default function BarStockPage() {
   const [note, setNote] = useState("");
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState<{ msg: string; sev: "success" | "error" } | null>(null);
+
+  // Levels dialog (min/target)
+  const [levelsOpen, setLevelsOpen] = useState(false);
+  const [levelsRows, setLevelsRows] = useState<BarSizeInfo[]>([]);
+  const [levelsDraft, setLevelsDraft] = useState<Record<number, { min: string; target: string }>>({});
+  const [levelsLoading, setLevelsLoading] = useState(false);
+  const [levelsSaving, setLevelsSaving] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -166,18 +146,87 @@ export default function BarStockPage() {
     }
   };
 
+  const openLevels = async () => {
+    setLevelsOpen(true);
+    setLevelsLoading(true);
+    try {
+      const res = await fetch(`${API_BASE}/bar-stock/sizes`);
+      if (!res.ok) throw new Error("โหลดขนาดไม่สำเร็จ");
+      const rows: BarSizeInfo[] = await res.json();
+      setLevelsRows(rows);
+      const draft: Record<number, { min: string; target: string }> = {};
+      rows.forEach((r) => { draft[r.id] = { min: String(r.min_qty), target: String(r.target_qty) }; });
+      setLevelsDraft(draft);
+    } catch (e) {
+      setToast({ msg: (e as Error).message, sev: "error" });
+      setLevelsOpen(false);
+    } finally {
+      setLevelsLoading(false);
+    }
+  };
+
+  const saveLevels = async () => {
+    const intPat = /^\d+$/;
+    for (const r of levelsRows) {
+      const d = levelsDraft[r.id];
+      if (!d || !intPat.test(d.min.trim()) || !intPat.test(d.target.trim())) {
+        setToast({ msg: `ค่าต้องเป็นจำนวนเต็ม 0 ขึ้นไป: ${r.label}`, sev: "error" });
+        return;
+      }
+      if (parseInt(d.target, 10) < parseInt(d.min, 10)) {
+        setToast({ msg: `เป้าหมายต้อง ≥ ขั้นต่ำ: ${r.label}`, sev: "error" });
+        return;
+      }
+    }
+    setLevelsSaving(true);
+    try {
+      await Promise.all(levelsRows.map(async (r) => {
+        const d = levelsDraft[r.id];
+        const res = await fetch(`${API_BASE}/bar-stock/sizes/${r.id}/levels`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ min_qty: parseInt(d.min, 10), target_qty: parseInt(d.target, 10) }),
+        });
+        if (!res.ok) {
+          const j = await res.json().catch(() => ({}));
+          throw new Error(typeof j?.detail === "string" ? j.detail : `บันทึกไม่สำเร็จ: ${r.label}`);
+        }
+      }));
+      setToast({ msg: "✅ บันทึกค่าขั้นต่ำ/เป้าหมายแล้ว", sev: "success" });
+      setLevelsOpen(false);
+      load();
+    } catch (e) {
+      setToast({ msg: (e as Error).message, sev: "error" });
+    } finally {
+      setLevelsSaving(false);
+    }
+  };
+
   return (
     <Box sx={{ bgcolor: G.bg, minHeight: "100vh", p: { xs: 1.5, sm: 3, md: 4 } }}>
     <Box sx={{ maxWidth: 1100, mx: "auto" }}>
       <Stack direction="row" justifyContent="space-between" alignItems="center" mb={2} flexWrap="wrap" gap={2}>
-        <Typography sx={{ fontSize: 18, fontWeight: 600, color: G.text }} display="flex" alignItems="center" gap={1}>
-          <InventoryIcon sx={{ color: G.accent }} /> สต๊อกทองแท่ง (แยกตามขนาด)
-        </Typography>
+        <Stack direction="row" alignItems="center" gap={1} flexWrap="wrap">
+          <Typography sx={{ fontSize: 18, fontWeight: 600, color: G.text }} display="flex" alignItems="center" gap={1}>
+            <InventoryIcon sx={{ color: G.accent }} /> สต๊อกทองแท่ง (แยกตามขนาด)
+          </Typography>
+          {stock && stock.low_count > 0 && (
+            <Chip size="small" label={`${stock.low_count} ขนาดต่ำกว่ากำหนด`}
+              sx={{ bgcolor: G.warningBg, color: G.warning, fontWeight: 600, border: `1px solid ${G.warning}` }} />
+          )}
+        </Stack>
         {!counting ? (
-          <Button variant="contained" startIcon={<FactCheckIcon />} onClick={startCount} disabled={!stock}
-            sx={{ borderRadius: "10px", bgcolor: G.accent, fontWeight: 600, "&:hover": { bgcolor: G.accent2 } }}>
-            {stock?.has_opening ? "นับสต๊อก / ปรับยอด" : "นับสต๊อกครั้งแรก (ยอดยกมา)"}
-          </Button>
+          <Stack direction="row" spacing={1} flexWrap="wrap">
+            <Button variant="outlined" startIcon={<TuneIcon />} onClick={openLevels} disabled={!stock}
+              sx={{ borderRadius: "10px", borderColor: G.border, color: G.textSub,
+                "&:hover": { borderColor: G.accent, color: G.accent } }}>
+              ตั้งค่ายอดขั้นต่ำ/เป้าหมาย
+            </Button>
+            <Button variant="contained" startIcon={<FactCheckIcon />} onClick={startCount} disabled={!stock}
+              sx={{ borderRadius: "10px", bgcolor: G.accent, fontWeight: 600, "&:hover": { bgcolor: G.accent2 } }}>
+              {stock?.has_opening ? "นับสต๊อก / ปรับยอด" : "นับสต๊อกครั้งแรก (ยอดยกมา)"}
+            </Button>
+          </Stack>
         ) : (
           <Stack direction="row" spacing={1}>
             <Button variant="contained" color="success" onClick={saveCount} disabled={saving}>
@@ -218,6 +267,8 @@ export default function BarStockPage() {
                 <TableCell align="right">คงเหลือขายได้ (แท่ง)</TableCell>
                 {anyReserved && <TableCell align="right">จองไว้ (รอรับ)</TableCell>}
                 {anyReserved && <TableCell align="right">ควรมีในตู้</TableCell>}
+                <TableCell align="right">ขั้นต่ำ</TableCell>
+                <TableCell align="right">เป้าหมาย</TableCell>
                 <TableCell align="right">น้ำหนักรวม (กรัม)</TableCell>
                 <TableCell align="right">น้ำหนักรวม (บาท)</TableCell>
                 {counting && <TableCell align="center">นับได้จริงในตู้</TableCell>}
@@ -229,14 +280,21 @@ export default function BarStockPage() {
                 const d = diffs[s.size_id];
                 const invalid = Number.isNaN(parseCount(counts[s.size_id]));
                 return (
-                  <TableRow key={s.size_id} hover>
+                  <TableRow key={s.size_id} hover
+                    sx={s.is_low ? { borderLeft: `3px solid ${G.warning}`, bgcolor: G.warningBg } : undefined}>
                     <TableCell>
-                      <b>{s.label}</b>
-                      {s.enforce_stock === false && (
-                        <Typography component="span" variant="caption" color="text.secondary" sx={{ ml: 0.75 }}>
-                          (ยอดประมาณ · ขายเกินได้)
-                        </Typography>
-                      )}
+                      <Stack direction="row" alignItems="center" spacing={0.75} flexWrap="wrap">
+                        <b>{s.label}</b>
+                        {s.enforce_stock === false && (
+                          <Typography component="span" variant="caption" color="text.secondary">
+                            (ยอดประมาณ · ขายเกินได้)
+                          </Typography>
+                        )}
+                        {s.is_low && (
+                          <Chip size="small" label="ต่ำกว่ากำหนด"
+                            sx={{ bgcolor: G.warningBg, color: G.warning, fontWeight: 600, border: `1px solid ${G.warning}` }} />
+                        )}
+                      </Stack>
                     </TableCell>
                     <TableCell align="right">{s.weight_gram.toFixed(s.weight_gram < 1 ? 1 : 3)}</TableCell>
                     <TableCell align="right">
@@ -250,6 +308,8 @@ export default function BarStockPage() {
                       </TableCell>
                     )}
                     {anyReserved && <TableCell align="right">{shelfOf(s)}</TableCell>}
+                    <TableCell align="right" sx={{ color: G.textMuted }}>{s.min_qty}</TableCell>
+                    <TableCell align="right" sx={{ color: G.textMuted }}>{s.target_qty}</TableCell>
                     <TableCell align="right" sx={{ fontFamily: MONO }}>{fmt(s.total_gram, 3)}</TableCell>
                     <TableCell align="right" sx={{ fontFamily: MONO, color: G.brass }}>{fmt(s.total_baht, 4)}</TableCell>
                     {counting && (
@@ -279,6 +339,8 @@ export default function BarStockPage() {
                   <TableCell align="right">{stock.sizes.reduce((a, s) => a + s.qty, 0)}</TableCell>
                   {anyReserved && <TableCell align="right">{stock.sizes.reduce((a, s) => a + reservedOf(s), 0)}</TableCell>}
                   {anyReserved && <TableCell align="right">{stock.sizes.reduce((a, s) => a + shelfOf(s), 0)}</TableCell>}
+                  <TableCell />
+                  <TableCell />
                   <TableCell align="right">{fmt(stock.total_gram, 3)}</TableCell>
                   <TableCell align="right">{fmt(stock.total_baht, 4)}</TableCell>
                   {counting && <TableCell colSpan={2} />}
@@ -341,6 +403,63 @@ export default function BarStockPage() {
           </TableBody>
         </Table>
       </Paper>
+
+      <Dialog open={levelsOpen} onClose={() => (levelsSaving ? null : setLevelsOpen(false))} fullWidth maxWidth="sm"
+        PaperProps={{ sx: { borderRadius: 3, bgcolor: G.paper, border: `1px solid ${G.border}` } }}>
+        <DialogTitle sx={{ color: G.text, fontWeight: 600 }}>ตั้งค่ายอดขั้นต่ำ / เป้าหมาย (ต่อขนาด)</DialogTitle>
+        <DialogContent dividers>
+          {levelsLoading ? (
+            <Box p={3} textAlign="center"><CircularProgress /></Box>
+          ) : (
+            <Table size="small">
+              <TableHead>
+                <TableRow>
+                  <TableCell>ขนาด</TableCell>
+                  <TableCell align="right">ขั้นต่ำ (แท่ง)</TableCell>
+                  <TableCell align="right">เป้าหมาย (แท่ง)</TableCell>
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                {levelsRows.map((r) => {
+                  const d = levelsDraft[r.id] ?? { min: "0", target: "0" };
+                  const minBad = !/^\d+$/.test(d.min.trim());
+                  const targetBad = !/^\d+$/.test(d.target.trim()) ||
+                    (!minBad && parseInt(d.target, 10) < parseInt(d.min, 10));
+                  return (
+                    <TableRow key={r.id}>
+                      <TableCell><b>{r.label}</b></TableCell>
+                      <TableCell align="right">
+                        <TextField size="small" type="number" value={d.min} error={minBad}
+                          onChange={(e) => setLevelsDraft({ ...levelsDraft, [r.id]: { ...d, min: e.target.value } })}
+                          inputProps={{ min: 0, step: 1, style: { textAlign: "right", width: 80 } }} />
+                      </TableCell>
+                      <TableCell align="right">
+                        <TextField size="small" type="number" value={d.target} error={targetBad}
+                          onChange={(e) => setLevelsDraft({ ...levelsDraft, [r.id]: { ...d, target: e.target.value } })}
+                          inputProps={{ min: 0, step: 1, style: { textAlign: "right", width: 80 } }} />
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
+              </TableBody>
+            </Table>
+          )}
+          <Typography sx={{ fontSize: 12, color: G.textMuted, mt: 1.5 }}>
+            ขั้นต่ำ ≤ เป้าหมาย · ระบบจะเตือนเมื่อคงเหลือต่ำกว่า "ขั้นต่ำ"
+          </Typography>
+        </DialogContent>
+        <DialogActions sx={{ px: 3, pb: 2, gap: 1 }}>
+          <Button onClick={() => setLevelsOpen(false)} disabled={levelsSaving}
+            sx={{ color: G.textSub, border: `1px solid ${G.border}`, borderRadius: "8px" }}>
+            ยกเลิก
+          </Button>
+          <Button onClick={saveLevels} disabled={levelsSaving || levelsLoading}
+            sx={{ bgcolor: G.accent, color: "#fff", borderRadius: "8px",
+              "&:hover": { bgcolor: G.accent2 } }}>
+            {levelsSaving ? "กำลังบันทึก..." : "บันทึก"}
+          </Button>
+        </DialogActions>
+      </Dialog>
 
       <Snackbar open={!!toast} autoHideDuration={4000} onClose={() => setToast(null)}
         anchorOrigin={{ vertical: "bottom", horizontal: "center" }}>

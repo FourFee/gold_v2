@@ -348,6 +348,94 @@ def deposit_balances(db: Session = Depends(get_db)):
     return sorted(out.values(), key=lambda x: -x["balance_965_gram"])
 
 
+# ───────────────── Deposit aging (ทองฝากค้างนาน) ─────────────────
+
+class DepositAgingItem(BaseModel):
+    wholesaler_id: int
+    wholesaler_name: str
+    balance_965_gram: float
+    oldest_unmatched_date: datetime
+    days_outstanding: int
+    bucket: Literal["fresh", "watch", "overdue"]
+
+
+@router.get("/wholesaler-pickup/deposit-aging", response_model=List[DepositAgingItem])
+def deposit_aging(db: Session = Depends(get_db)):
+    """ทองฝากค้างนานแต่ละร้าน — ใช้วิธี FIFO จับคู่ฝาก/หยิบตามลำดับเวลา
+
+    - bucket: <30 วัน = fresh, 30–59 = watch, >=60 = overdue
+    - ร้านที่ balance <= 0 (ไม่ค้าง) จะไม่รวมในผลลัพธ์
+    """
+    rows = (db.query(WholesalerPickup)
+              .options(joinedload(WholesalerPickup.wholesaler))
+              .order_by(asc(WholesalerPickup.pickup_date))
+              .all())
+    items = items_for_pickups(db, [r.id for r in rows])
+
+    # จัดกลุ่ม pickup ตามร้าน (เรียงเก่า→ใหม่อยู่แล้ว)
+    by_ws: dict = {}
+    for r in rows:
+        by_ws.setdefault(r.wholesaler_id, []).append(r)
+
+    now_utc = datetime.now(timezone.utc).replace(tzinfo=None)   # เทียบกับวันที่แบบ naive ที่เก็บไว้
+    out: List[dict] = []
+    for ws_id, pickups in by_ws.items():
+        deposits: List[tuple] = []   # (date, deposit_965)
+        total_withdraw = 0.0
+        total_deposit = 0.0
+        ws_name = pickups[0].wholesaler.name if pickups[0].wholesaler else ""
+        for p in pickups:
+            its = items.get(p.id, [])
+            given = [i for i in its if i.get("source") != "wholesaler_in"]
+            received = [i for i in its if i.get("source") == "wholesaler_in"]
+            fine = p.fine_gram_used or 0.0
+            dep = sum(i["weight_gram"] for i in given) + fine * FINE_TO_965
+            if not given and (p.bar_used_baht or 0) > 0:        # รายการเก่าก่อนแยกขนาด
+                dep += (p.bar_used_baht or 0) * 15.244
+            wd = (p.weight_gram or 0.0) + sum(i["weight_gram"] for i in received)
+            total_deposit += dep
+            total_withdraw += wd
+            if dep > 0:
+                deposits.append((p.pickup_date, dep))
+
+        balance = total_deposit - total_withdraw
+        if balance <= 0:
+            continue   # ไม่ติดค้าง → ไม่ต้องแสดง
+
+        # FIFO: หักฝากเก่าสุดก่อน จนกว่า withdrawal จะหมด
+        remaining = total_withdraw
+        oldest_unmatched: Optional[datetime] = None
+        for d_date, d_amt in deposits:
+            if d_amt <= remaining:
+                remaining -= d_amt
+            else:
+                oldest_unmatched = d_date
+                break
+
+        if oldest_unmatched is None:
+            continue   # ไม่น่าเกิดถ้า balance > 0 แต่กันเหนียวไว้
+
+        days = (now_utc - oldest_unmatched).days
+        if days < 30:
+            bucket = "fresh"
+        elif days < 60:
+            bucket = "watch"
+        else:
+            bucket = "overdue"
+
+        out.append({
+            "wholesaler_id": ws_id,
+            "wholesaler_name": ws_name,
+            "balance_965_gram": round(balance, 3),
+            "oldest_unmatched_date": oldest_unmatched,
+            "days_outstanding": days,
+            "bucket": bucket,
+        })
+
+    out.sort(key=lambda x: -x["days_outstanding"])
+    return out
+
+
 # ───────────────── Summary ─────────────────
 
 @router.get("/wholesaler-pickup/summary", response_model=List[WholesalerSummaryItem])

@@ -53,6 +53,12 @@ SOFT_STOCK_CODES = ("g0_3", "g0_6", "g1", "s0_5", "s1", "s2")
 
 def seed_sizes(db: Session) -> None:
     """ใส่ขนาดมาตรฐานที่ยังไม่มีในตาราง (รันซ้ำได้ ไม่สร้างซ้ำ)"""
+    # 🛠️ migration: เพิ่มคอลัมน์ระดับเตือนสต๊อกต่ำถ้ายังไม่มี
+    cols = {r[1] for r in db.execute(text("PRAGMA table_info(bar_size)")).fetchall()}
+    for col in ("min_qty", "target_qty"):
+        if col not in cols:
+            db.execute(text(f"ALTER TABLE bar_size ADD COLUMN {col} INTEGER NOT NULL DEFAULT 0"))
+            db.commit()
     existing = {s.code for s in db.query(BarSize.code).all()}
     added = False
     for order, (code, label, gram, baht) in enumerate(DEFAULT_SIZES, start=1):
@@ -322,17 +328,23 @@ def pending_pickup_summary(db: Session) -> dict:
 def stock_summary(db: Session) -> dict:
     """ยอดคงเหลือทุกขนาด + รวม (ใช้ทั้งหน้า สต๊อก และ Dashboard)"""
     stock = stock_by_size(db)
-    rows, total_gram = [], 0.0
+    rows, total_gram, low_count = [], 0.0, 0
     for s in db.query(BarSize).order_by(BarSize.sort_order, BarSize.id).all():
         qty = stock.get(s.id, 0)
         if not s.active and qty == 0:
             continue
         gram = s.weight_gram * qty
         total_gram += gram
+        min_qty = int(s.min_qty or 0)
+        target_qty = int(s.target_qty or 0)
+        is_low = min_qty > 0 and qty < min_qty   # 🚨 ตั้ง min_qty แล้ว และยอดต่ำกว่า
+        if is_low:
+            low_count += 1
         rows.append({
             "size_id": s.id, "code": s.code, "label": s.label,
             "weight_gram": s.weight_gram, "weight_baht": s.weight_baht,
             "qty": qty, "enforce_stock": bool(s.enforce_stock),
+            "min_qty": min_qty, "target_qty": target_qty, "is_low": is_low,
             "total_gram": round(gram, 3),
             "total_baht": round(gram / BAR_BAHT_TO_GRAM, 4),
         })
@@ -343,6 +355,7 @@ def stock_summary(db: Session) -> dict:
         "pending_pickup": pending_pickup_summary(db),
         "last_count_date": last_count.isoformat() if last_count else None,
         "sizes": rows,
+        "low_count": low_count,
         "total_gram": round(total_gram, 3),
         "total_baht": round(total_gram / BAR_BAHT_TO_GRAM, 4),
     }
