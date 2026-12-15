@@ -4,7 +4,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy import desc, asc
 from database import get_db
 from routers.tax_invoice import assert_not_invoiced  # 🧾 บิลที่ออกใบกำกับแล้วห้ามแก้/ลบ
-from models import BarGold
+from models import BarGold, AmlReport
 from schemas import BarGoldCreateWithAml, BarGoldUpdate, BarLineIn
 from routers.aml import create_aml_record, row_with_aml
 from datetime import datetime, timedelta, timezone
@@ -12,17 +12,39 @@ from bar_stock_service import apply_lines, remove_bill_moves, items_for_bills
 
 BKK_TZ = timezone(timedelta(hours=7))
 
+# 🛡️ ธุรกรรมตั้งแต่ 2 ล้านบาท ต้องมีการตัดสินใจเรื่องแบบ ปปง. (รายงาน / ยกเว้น) เสมอ
+AML_THRESHOLD = 2_000_000
+
+# 🔒 ข้อมูลส่วนบุคคลที่ไม่ส่งในหน้ารายการ (ดูเต็มได้ที่ /bar-gold/get/{id})
+LIST_HIDDEN_FIELDS = ("idcard", "address")
+
 router = APIRouter()
 
 
-def _row(obj: BarGold, items: list) -> dict:
+def _row(obj: BarGold, items: list, full: bool = True) -> dict:
     out = {c.name: getattr(obj, c.name) for c in obj.__table__.columns}
     out["items"] = items   # [] = บิลเก่าก่อนแยกขนาด
+    if not full:
+        idcard = out.get("idcard") or ""
+        out["idcard_last4"] = idcard[-4:] if len(idcard) >= 4 else ""
+        for f in LIST_HIDDEN_FIELDS:
+            out.pop(f, None)
     return out
 
-# ✅ Create (ถ้ายอดตั้งแต่ 2 ล้าน frontend จะส่ง aml มาด้วย — ออกเลข ปปง. ใน transaction เดียวกัน)
+
+def _has_aml(db: Session, bill_id: int) -> bool:
+    return db.query(AmlReport.id).filter(
+        AmlReport.entity == "bar_gold", AmlReport.entity_id == bill_id).first() is not None
+
+
+# ✅ Create (ถ้ายอดตั้งแต่ 2 ล้าน ต้องส่ง aml มาด้วย — ออกเลข ปปง. ใน transaction เดียวกัน)
 @router.post("/bar-gold/create")
 def create_bar_gold(data: BarGoldCreateWithAml, db: Session = Depends(get_db)):
+    if not data.amount or data.amount <= 0:
+        raise HTTPException(status_code=422, detail="จำนวนเงินต้องมากกว่า 0")
+    if data.amount >= AML_THRESHOLD and data.aml is None:
+        raise HTTPException(status_code=422,
+                            detail="ยอดตั้งแต่ 2,000,000 บาท ต้องกรอกแบบ ปปง. (รายงาน หรือเหตุผลที่ยกเว้น)")
     if data.pending_pickup and data.mode != "buy":
         raise HTTPException(status_code=400, detail="'รอรับทอง' ใช้ได้เฉพาะบิลขายออก")
     origin = None
@@ -51,7 +73,7 @@ def create_bar_gold(data: BarGoldCreateWithAml, db: Session = Depends(get_db)):
     out["items"] = items_for_bills(db, [obj.id]).get(obj.id, [])
     return out
 
-# ✅ Read All (แก้ไขส่วนการคำนวณ start_date)
+# ✅ Read All — หน้ารายการไม่ส่งเลขบัตร/ที่อยู่ (ส่งแค่เลขบัตร 4 ตัวท้ายไว้ค้นหา)
 @router.get("/bar-gold/list")
 def get_bar_gold_transactions(
     period: str = Query("all", description="Filter by period: day, week, month, all"),
@@ -79,7 +101,6 @@ def get_bar_gold_transactions(
     else:
         raise HTTPException(status_code=400, detail="Invalid period. Must be 'day', 'week', 'month', or 'all'.")
 
-    # 2. การเรียงลำดับ (ไม่ต้องเปลี่ยน)
     if sort_order == "desc":
         query = query.order_by(desc(BarGold.date))
     elif sort_order == "asc":
@@ -89,7 +110,7 @@ def get_bar_gold_transactions(
 
     transactions = query.all()
     items = items_for_bills(db, [t.id for t in transactions])
-    return [_row(t, items.get(t.id, [])) for t in transactions]
+    return [_row(t, items.get(t.id, []), full=False) for t in transactions]
 
 # ✅ Update
 @router.put("/bar-gold/update/{id}")
@@ -97,12 +118,25 @@ def update_bar_gold(id: int, data: BarGoldUpdate, db: Session = Depends(get_db))
     bar_gold = db.query(BarGold).filter(BarGold.id == id).first()
     if bar_gold is None:
         raise HTTPException(status_code=404, detail="Not found")
-    assert_not_invoiced(db, "bar_gold", id)
     if bar_gold.mode not in ("buy", "sell"):
         raise HTTPException(status_code=400, detail="รายการแลกเปลี่ยน ให้แก้ที่หน้าประวัติการแลกเปลี่ยน")
+    assert_not_invoiced(db, "bar_gold", id)
 
     changes = data.model_dump(exclude_unset=True, exclude={"lines"})
     changes = {k: v for k, v in changes.items() if v is not None}
+
+    if "amount" in changes:
+        new_amount = changes["amount"]
+        if new_amount <= 0:
+            raise HTTPException(status_code=422, detail="จำนวนเงินต้องมากกว่า 0")
+        old_amount = bar_gold.amount or 0
+        # แก้ยอดจนข้ามเกณฑ์ 2 ล้าน แต่บิลนี้ยังไม่มีแบบ ปปง. → ไม่ให้แก้ (ต้องบันทึกผ่านหน้าซื้อขายที่มี flow ปปง.)
+        if new_amount >= AML_THRESHOLD > old_amount and not _has_aml(db, bar_gold.id):
+            raise HTTPException(
+                status_code=422,
+                detail="แก้ยอดเป็นตั้งแต่ 2,000,000 บาทไม่ได้ เพราะบิลนี้ยังไม่มีแบบ ปปง. "
+                       "— ให้ลบบิลนี้แล้วบันทึกใหม่ที่หน้าซื้อขายทองแท่ง")
+
     mode_changed = "mode" in changes and changes["mode"] != bar_gold.mode
     if mode_changed and bar_gold.pickup_status:
         raise HTTPException(status_code=400, detail="บิลรอรับทอง/ส่งทองแล้ว เปลี่ยนซื้อ↔ขายไม่ได้")
@@ -150,6 +184,7 @@ def delete_bar_gold(id: int, db: Session = Depends(get_db)):
 # ======================================================================
 @router.get("/bar-gold/get/{id}")
 def get_bar_gold(id: int, db: Session = Depends(get_db)):
+    """ข้อมูลเต็มของบิลเดียว (รวมเลขบัตร/ที่อยู่) — ใช้ตอนแก้ไข พิมพ์ และรายงาน ปปง."""
     obj = db.query(BarGold).filter(BarGold.id == id).first()
     if obj is None:
         raise HTTPException(status_code=404, detail="Not found")

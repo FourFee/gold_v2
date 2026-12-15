@@ -193,11 +193,14 @@ export default function BarGoldPage() {
   const handleReadCard = async () => {
     try {
       const res = await fetch("/api/idcard/latest");
+      if (!res.ok) throw new Error();
       const data = await res.json();
-      if (!data?.citizen_id) { notify("ไม่พบข้อมูลบัตร", "error"); return; }
+      if (!data?.citizen_id) { notify("ไม่พบข้อมูลบัตร — เสียบบัตรใหม่แล้วกดอ่านอีกครั้ง", "error"); return; }
       const [fname, lname = ""] = data.name_th.split(" ");
       setForm(prev => ({ ...prev, idcard: data.citizen_id, firstname: fname, lastname: lname, address: data.address }));
       setAml(prev => amlFromCard(data, prev)); // วันออก/หมดอายุ/ผู้ออกบัตร สำหรับแบบ ปปง.
+      // 🔒 ล้างบัตรที่ server ทันที — ลูกค้าคนถัดไปจะไม่ได้ข้อมูลบัตรคนนี้
+      fetch("/api/idcard/clear", { method: "POST" }).catch(() => {});
     } catch { notify("ดึงข้อมูลบัตรล้มเหลว", "error"); }
   };
 

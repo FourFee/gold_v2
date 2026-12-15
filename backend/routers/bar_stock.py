@@ -2,10 +2,10 @@
 # 📦 สต๊อกทองแท่งแยกตามขนาด: ดูยอดคงเหลือ, นับสต๊อก/ปรับยอด, ดูความเคลื่อนไหว
 
 from datetime import datetime, timezone
-from typing import Optional
+from typing import Dict, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import desc
+from sqlalchemy import desc, func
 from sqlalchemy.orm import Session
 
 from database import get_db
@@ -15,6 +15,34 @@ from bar_stock_service import (SOURCE_LABELS, has_opening, stock_by_size,
                                stock_summary)
 
 router = APIRouter(tags=["Bar Stock"])
+
+
+def reserved_by_size(db: Session) -> Dict[int, int]:
+    """แท่งที่ลูกค้าจ่ายเงินแล้วแต่ยังไม่มารับ {size_id: จำนวนแท่ง}
+
+    บิลรอรับทองตัดสต๊อกไปตั้งแต่วันจ่ายเงิน แต่แท่งจริงยังวางอยู่ในตู้
+    → ตอนนับสต๊อก ต้องบวกส่วนนี้กลับก่อนเทียบกับจำนวนที่นับได้
+    """
+    rows = (
+        db.query(BarStockMove.size_id, func.coalesce(func.sum(BarStockMove.qty), 0))
+        .join(BarGold, BarGold.id == BarStockMove.bar_gold_id)
+        .filter(BarGold.pickup_status == "pending", BarStockMove.size_id.isnot(None))
+        .group_by(BarStockMove.size_id)
+        .all()
+    )
+    # บิลขายออก qty เป็นลบ → จำนวนที่จองไว้ = -qty
+    return {sid: -int(qty) for sid, qty in rows if qty}
+
+
+def summary_with_reserved(db: Session) -> dict:
+    """stock_summary + จำนวนที่จองไว้ และจำนวนที่ควรมีในตู้ ของแต่ละขนาด"""
+    out = stock_summary(db)
+    reserved = reserved_by_size(db)
+    for row in out["sizes"]:
+        r = reserved.get(row["size_id"], 0)
+        row["reserved"] = r
+        row["on_shelf"] = row["qty"] + r
+    return out
 
 
 @router.get("/bar-stock/sizes")
@@ -28,13 +56,16 @@ def list_sizes(db: Session = Depends(get_db)):
 
 @router.get("/bar-stock")
 def get_stock(db: Session = Depends(get_db)):
-    """ยอดคงเหลือแต่ละขนาด (ไม่รวมแท่ง 'อื่นๆ')"""
-    return stock_summary(db)
+    """ยอดคงเหลือแต่ละขนาด (ไม่รวมแท่ง 'อื่นๆ') + จำนวนที่จองไว้ให้ลูกค้ารอรับ"""
+    return summary_with_reserved(db)
 
 
 @router.post("/bar-stock/count")
 def count_stock(data: BarStockCount, db: Session = Depends(get_db)):
     """บันทึกผลการนับแท่งจริงในตู้
+
+    qty ที่ส่งมา = จำนวนแท่งที่วางอยู่ในตู้จริง "รวม" แท่งที่จองไว้ให้ลูกค้ารอรับ
+    ระบบเทียบกับ (ยอดคงเหลือ + ที่จองไว้) จึงไม่ปรับยอดผิดเพราะแท่งค้างส่ง
 
     - ครั้งแรก = ยอดยกมา (opening) ทุกขนาดที่ส่งมา
     - ครั้งต่อไป = ปรับยอด (adjust) เฉพาะขนาดที่นับได้ไม่ตรงกับระบบ
@@ -44,6 +75,7 @@ def count_stock(data: BarStockCount, db: Session = Depends(get_db)):
     first = not has_opening(db)
     source = "opening" if first else "adjust"
     stock = stock_by_size(db)
+    reserved = reserved_by_size(db)
     now = datetime.now(timezone.utc)
 
     changes = []
@@ -54,8 +86,9 @@ def count_stock(data: BarStockCount, db: Session = Depends(get_db)):
         if c.size_id in seen:
             raise HTTPException(status_code=400, detail=f"ส่งขนาด {sizes[c.size_id].label} ซ้ำ")
         seen.add(c.size_id)
-        current = stock.get(c.size_id, 0)
-        diff = c.qty - current
+        held = reserved.get(c.size_id, 0)
+        expected_on_shelf = stock.get(c.size_id, 0) + held
+        diff = c.qty - expected_on_shelf
         if diff == 0 and not first:
             continue
         db.add(BarStockMove(
@@ -64,10 +97,13 @@ def count_stock(data: BarStockCount, db: Session = Depends(get_db)):
             source=source, note=data.note,
         ))
         if diff != 0:
-            changes.append({"label": sizes[c.size_id].label, "system": current,
-                            "counted": c.qty, "diff": diff})
+            ch = {"label": sizes[c.size_id].label, "system": expected_on_shelf,
+                  "counted": c.qty, "diff": diff}
+            if held:
+                ch["reserved"] = held   # มีแท่งจองให้ลูกค้ารอรับ (รวมอยู่ใน system แล้ว)
+            changes.append(ch)
     db.commit()
-    return {"source": source, "changes": changes, "stock": stock_summary(db)}
+    return {"source": source, "changes": changes, "stock": summary_with_reserved(db)}
 
 
 @router.get("/bar-stock/moves")

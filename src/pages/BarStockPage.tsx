@@ -23,7 +23,18 @@ interface StockRow {
   label: string;
   weight_gram: number;
   qty: number;
+  /** แท่งที่ลูกค้าจ่ายแล้ว ยังไม่มารับ (ยังวางอยู่ในตู้ แต่ตัดสต๊อกไปแล้ว) */
+  reserved?: number;
+  /** จำนวนที่ควรมีในตู้จริง = qty + reserved */
+  on_shelf?: number;
   enforce_stock?: boolean;
+  total_gram: number;
+  total_baht: number;
+}
+
+interface PendingPickup {
+  bills: number;
+  pieces: number;
   total_gram: number;
   total_baht: number;
 }
@@ -31,6 +42,7 @@ interface StockRow {
 interface StockData {
   has_opening: boolean;
   last_count_date: string | null;
+  pending_pickup?: PendingPickup;
   sizes: StockRow[];
   total_gram: number;
   total_baht: number;
@@ -49,6 +61,13 @@ interface Move {
 }
 
 const fmt = (n: number, d = 2) => n.toLocaleString("th-TH", { minimumFractionDigits: d, maximumFractionDigits: d });
+const reservedOf = (s: StockRow) => s.reserved ?? 0;
+const shelfOf = (s: StockRow) => s.on_shelf ?? s.qty + reservedOf(s);
+/** รับเฉพาะจำนวนเต็ม 0 ขึ้นไป — ไม่แปลงค่าเงียบๆ */
+const parseCount = (v: string | undefined): number | null => {
+  if (v === undefined || v.trim() === "") return null;
+  return /^\d+$/.test(v.trim()) ? parseInt(v.trim(), 10) : NaN;
+};
 
 export default function BarStockPage() {
   const G = makeG(useTheme());
@@ -85,29 +104,36 @@ export default function BarStockPage() {
     load();
   }, [load]);
 
+  const anyReserved = !!stock?.sizes.some((s) => reservedOf(s) > 0);
+
   const startCount = () => {
     const init: Record<number, string> = {};
-    // ครั้งแรกให้เริ่มจากช่องว่าง (ต้องนับจริงทุกช่อง) / ครั้งต่อไปเติมยอดระบบไว้ให้แก้เฉพาะที่ไม่ตรง
-    stock?.sizes.forEach((s) => (init[s.size_id] = stock.has_opening ? String(s.qty) : ""));
+    // ครั้งแรกให้เริ่มจากช่องว่าง (ต้องนับจริงทุกช่อง) / ครั้งต่อไปเติม "จำนวนที่ควรมีในตู้" ไว้ให้แก้เฉพาะที่ไม่ตรง
+    stock?.sizes.forEach((s) => (init[s.size_id] = stock.has_opening ? String(shelfOf(s)) : ""));
     setCounts(init);
     setNote("");
     setCounting(true);
   };
 
+  // ต่าง = นับได้ − ที่ควรมีในตู้ (คงเหลือ + ที่จองไว้)
   const diffs = useMemo(() => {
     const m: Record<number, number | null> = {};
     stock?.sizes.forEach((s) => {
-      const v = counts[s.size_id];
-      m[s.size_id] = v === undefined || v === "" ? null : parseInt(v, 10) - s.qty;
+      const n = parseCount(counts[s.size_id]);
+      m[s.size_id] = n === null || Number.isNaN(n) ? null : n - shelfOf(s);
     });
     return m;
   }, [counts, stock]);
 
   const saveCount = async () => {
     if (!stock) return;
-    const payload = stock.sizes
-      .filter((s) => counts[s.size_id] !== undefined && counts[s.size_id] !== "")
-      .map((s) => ({ size_id: s.size_id, qty: Math.max(0, parseInt(counts[s.size_id], 10) || 0) }));
+    const filled = stock.sizes.filter((s) => parseCount(counts[s.size_id]) !== null);
+    const bad = filled.filter((s) => Number.isNaN(parseCount(counts[s.size_id])));
+    if (bad.length > 0) {
+      setToast({ msg: `จำนวนต้องเป็นจำนวนเต็ม 0 ขึ้นไป: ${bad.map((s) => s.label).join(", ")}`, sev: "error" });
+      return;
+    }
+    const payload = filled.map((s) => ({ size_id: s.size_id, qty: parseCount(counts[s.size_id]) as number }));
     if (!stock.has_opening && payload.length < stock.sizes.length) {
       setToast({ msg: "นับครั้งแรก กรุณากรอกให้ครบทุกขนาด (ไม่มีให้ใส่ 0)", sev: "error" });
       return;
@@ -168,6 +194,12 @@ export default function BarStockPage() {
           หลังจากนั้นแท่ง 1 บาทขึ้นไปจะขาย/แลกเกินจำนวนที่มีไม่ได้ (แท่งเล็กแค่เตือน)
         </Alert>
       )}
+      {anyReserved && stock?.pending_pickup && (
+        <Alert severity="info" sx={{ mb: 2 }}>
+          มีบิลรอรับทอง {stock.pending_pickup.bills} บิล ({stock.pending_pickup.pieces} แท่ง) — ลูกค้าจ่ายแล้ว ระบบตัดสต๊อกไปแล้ว
+          แต่แท่งยังอยู่ในตู้ ตอนนับให้นับ <b>ทุกแท่งในตู้รวมแท่งที่จองไว้</b> ระบบจะหักส่วนที่จองออกให้เอง
+        </Alert>
+      )}
       {stock?.last_count_date && (
         <Typography variant="body2" color="text.secondary" mb={1}>
           นับสต๊อกล่าสุด: {dayjs.utc(stock.last_count_date).local().format("DD/MM/YYYY HH:mm")}
@@ -183,16 +215,19 @@ export default function BarStockPage() {
               <TableRow>
                 <TableCell>ขนาด</TableCell>
                 <TableCell align="right">กรัม/แท่ง</TableCell>
-                <TableCell align="right">คงเหลือ (แท่ง)</TableCell>
+                <TableCell align="right">คงเหลือขายได้ (แท่ง)</TableCell>
+                {anyReserved && <TableCell align="right">จองไว้ (รอรับ)</TableCell>}
+                {anyReserved && <TableCell align="right">ควรมีในตู้</TableCell>}
                 <TableCell align="right">น้ำหนักรวม (กรัม)</TableCell>
                 <TableCell align="right">น้ำหนักรวม (บาท)</TableCell>
-                {counting && <TableCell align="center">นับได้จริง</TableCell>}
+                {counting && <TableCell align="center">นับได้จริงในตู้</TableCell>}
                 {counting && <TableCell align="right">ต่าง</TableCell>}
               </TableRow>
             </TableHead>
             <TableBody>
               {stock?.sizes.map((s) => {
                 const d = diffs[s.size_id];
+                const invalid = Number.isNaN(parseCount(counts[s.size_id]));
                 return (
                   <TableRow key={s.size_id} hover>
                     <TableCell>
@@ -209,6 +244,12 @@ export default function BarStockPage() {
                         {s.qty}
                       </Typography>
                     </TableCell>
+                    {anyReserved && (
+                      <TableCell align="right" sx={{ color: reservedOf(s) ? G.accent : "text.disabled" }}>
+                        {reservedOf(s) || "-"}
+                      </TableCell>
+                    )}
+                    {anyReserved && <TableCell align="right">{shelfOf(s)}</TableCell>}
                     <TableCell align="right" sx={{ fontFamily: MONO }}>{fmt(s.total_gram, 3)}</TableCell>
                     <TableCell align="right" sx={{ fontFamily: MONO, color: G.brass }}>{fmt(s.total_baht, 4)}</TableCell>
                     {counting && (
@@ -217,8 +258,9 @@ export default function BarStockPage() {
                           size="small"
                           type="number"
                           value={counts[s.size_id] ?? ""}
+                          error={invalid}
                           onChange={(e) => setCounts({ ...counts, [s.size_id]: e.target.value })}
-                          inputProps={{ min: 0, style: { textAlign: "center", width: 70 } }}
+                          inputProps={{ min: 0, step: 1, style: { textAlign: "center", width: 70 } }}
                         />
                       </TableCell>
                     )}
@@ -235,6 +277,8 @@ export default function BarStockPage() {
                 <TableRow sx={{ "& td": { fontWeight: 700, borderTop: 2, borderColor: "divider" } }}>
                   <TableCell colSpan={2}>รวม</TableCell>
                   <TableCell align="right">{stock.sizes.reduce((a, s) => a + s.qty, 0)}</TableCell>
+                  {anyReserved && <TableCell align="right">{stock.sizes.reduce((a, s) => a + reservedOf(s), 0)}</TableCell>}
+                  {anyReserved && <TableCell align="right">{stock.sizes.reduce((a, s) => a + shelfOf(s), 0)}</TableCell>}
                   <TableCell align="right">{fmt(stock.total_gram, 3)}</TableCell>
                   <TableCell align="right">{fmt(stock.total_baht, 4)}</TableCell>
                   {counting && <TableCell colSpan={2} />}

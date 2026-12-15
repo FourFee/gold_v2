@@ -40,6 +40,14 @@ dayjs.extend(utc);
 
 const MONO = '"JetBrains Mono", ui-monospace, monospace';
 
+/** หน้ารายการไม่ได้รับเลขบัตร/ที่อยู่จาก backend (ได้แค่เลขบัตร 4 ตัวท้ายไว้ค้นหา)
+ *  ข้อมูลเต็มดึงจาก /bar-gold/get/{id} เฉพาะตอนแก้ไข พิมพ์ หรือรายงาน ปปง. */
+type BarGoldListRow = Omit<BarGoldRecord, 'idcard' | 'address'> & {
+  idcard?: string;
+  address?: string;
+  idcard_last4?: string;
+};
+
 type BarGoldEditForm = Omit<Partial<BarGoldRecord>, 'date' | 'weightBaht' | 'weightGram' | 'amount'> & {
   date?: Dayjs | null;
   weightBaht?: number | string;
@@ -82,9 +90,12 @@ export default function BarGoldList() {
   const { snackbar, notify, handleClose } = useNotify();
   const { print } = usePrint();
 
-  const [data, setData]             = useState<BarGoldRecord[]>([]);
+  const [data, setData]             = useState<BarGoldListRow[]>([]);
   const [mode, setMode]             = useState<"buy" | "sell">("buy");
-  const [editIndex, setEditIndex]   = useState<number | null>(null);
+  // ✏️ อ้างบิลที่กำลังแก้ด้วย id (ไม่ใช่ตำแหน่งแถว) — เปลี่ยนหน้า/ตัวกรองแล้วจะไม่ไปเขียนทับบิลอื่น
+  const [editId, setEditId]         = useState<number | null>(null);
+  const [opening, setOpening]       = useState<number | null>(null);
+  const [savingEdit, setSavingEdit] = useState(false);
   const [form, setForm]             = useState<BarGoldEditForm>({});
   const [deleting, setDeleting]     = useState<number | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
@@ -138,6 +149,13 @@ export default function BarGoldList() {
 
   useEffect(() => { fetchData(); }, [fetchData]);
 
+  /** ข้อมูลเต็มของบิล (รวมเลขบัตร/ที่อยู่) */
+  const fetchFull = useCallback(async (id: number): Promise<BarGoldRecord> => {
+    const res = await fetch(`${API}/get/${id}`);
+    if (!res.ok) throw new Error("โหลดข้อมูลบิลไม่สำเร็จ");
+    return res.json();
+  }, [API]);
+
   // ข้อมูลแบบ ปปง. (เลขลำดับ + ข้อมูลไว้พิมพ์ซ้ำ) — โหลดไม่ได้ก็ยังใช้หน้ารายการได้ปกติ
   useEffect(() => {
     fetchAmlMap("bar_gold").then(setAmlMap).catch(() => setAmlMap(new Map()));
@@ -150,15 +168,20 @@ export default function BarGoldList() {
     customerName: `${item.firstname || ""} ${item.lastname || ""}`.trim(),
   });
 
-  // รายงานธุรกรรมที่มีเหตุอันควรสงสัย (ปปง.1-05-10)
-  const openStrDialog = (item: typeof data[number], prefill?: AmlExtra) => {
-    setStrInitial(prefill ?? extraFromAmlSnapshot(amlMap.get(item.id)?.data));
-    setStrTx({
-      entity: "bar_gold", id: item.id, date: item.date, mode: item.mode,
-      firstname: item.firstname || "", lastname: item.lastname || "", idcard: item.idcard || "",
-      address: item.address || "", phone: item.phone || "",
-      weight: Number(item.weightBaht) || 0, amount: Number(item.amount) || 0,
-    });
+  // รายงานธุรกรรมที่มีเหตุอันควรสงสัย (ปปง.1-05-10) — ต้องใช้ข้อมูลเต็ม
+  const openStrDialog = async (row: typeof data[number], prefill?: AmlExtra) => {
+    setOpening(row.id);
+    try {
+      const item = await fetchFull(row.id);
+      setStrInitial(prefill ?? extraFromAmlSnapshot(amlMap.get(item.id)?.data));
+      setStrTx({
+        entity: "bar_gold", id: item.id, date: item.date, mode: item.mode,
+        firstname: item.firstname || "", lastname: item.lastname || "", idcard: item.idcard || "",
+        address: item.address || "", phone: item.phone || "",
+        weight: Number(item.weightBaht) || 0, amount: Number(item.amount) || 0,
+      });
+    } catch (e) { notify((e as Error).message, "error"); }
+    finally { setOpening(null); }
   };
 
   // มาจากหน้าบันทึกที่ติ๊ก "ธุรกรรมน่าสงสัย" → ?str=<id> เปิดหน้าต่างรายงานให้ทันที
@@ -193,9 +216,8 @@ export default function BarGoldList() {
         item.firstname,
         item.lastname,
         `${item.firstname || ''}${item.lastname || ''}`,   // พิมพ์ชื่อติดนามสกุลก็เจอ
-        item.idcard,
+        item.idcard_last4,   // ค้นด้วยเลขบัตร 4 ตัวท้ายได้
         item.phone,
-        item.address,
         item.remark,
         String(item.amount ?? ''),
         (item.items || []).map(it => it.label).join(' '),
@@ -212,6 +234,12 @@ export default function BarGoldList() {
     if (searching && filteredData.length === 0 && otherCount > 0) { setMode(otherMode); setPage(0); }
   }, [searching, filteredData.length, otherCount, otherMode]);
   useEffect(() => { setPage(0); }, [search]);
+
+  // เปลี่ยนหน้า / ประเภท / คำค้น / ช่วงเวลา → ยกเลิกการแก้ที่ค้างอยู่
+  useEffect(() => {
+    setEditId(null);
+    setEditLines(null);
+  }, [page, rowsPerPage, mode, search, period, selectedDate]);
 
   const displayedData = filteredData.slice(page * rowsPerPage, page * rowsPerPage + rowsPerPage);
 
@@ -232,12 +260,13 @@ export default function BarGoldList() {
         const j = await res.json().catch(() => null);
         throw new Error(typeof j?.detail === "string" ? j.detail : "ลบข้อมูลไม่สำเร็จ");
       }
+      if (pendingDeleteId === editId) setEditId(null);
       await fetchData(); reloadStock();
     } catch (e) { notify((e as Error).message || "ลบข้อมูลไม่สำเร็จ", "error"); }
     finally { setDeleting(null); setPendingDeleteId(null); }
   };
 
-  const editingItem = editIndex !== null ? filteredData[page * rowsPerPage + editIndex] : null;
+  const editingItem = editId !== null ? data.find(d => d.id === editId) ?? null : null;
   const editTotals = editLines ? selectionTotals(editLines, sizes) : null;
   // แท่งที่บิลขายออกนี้ถืออยู่ — นับคืนก่อนเทียบสต๊อกตอนแก้
   const heldByEditing = useMemo(() => {
@@ -248,22 +277,30 @@ export default function BarGoldList() {
     return m;
   }, [editingItem]);
 
-  const startEdit = (i: number) => {
-    setEditIndex(i);
-    setEditLines(null);
-    const item = filteredData[page * rowsPerPage + i];
-    // อ่านเป็น UTC แล้วแปลงเป็น local — ตรงกับวิธีที่ตารางแสดงผล
-    setForm({ ...item, date: item.date ? dayjs.utc(item.date).local() : dayjs(),
-      weightBaht: String(item.weightBaht || ""),
-      weightGram: String(item.weightGram || ""),
-      amount:     String(item.amount     || ""),
-    });
+  const startEdit = async (row: typeof data[number]) => {
+    setOpening(row.id);
+    try {
+      const item = await fetchFull(row.id);   // ต้องมีเลขบัตร/ที่อยู่เดิม ไม่งั้นบันทึกแล้วจะถูกล้าง
+      setEditLines(null);
+      // อ่านเป็น UTC แล้วแปลงเป็น local — ตรงกับวิธีที่ตารางแสดงผล
+      setForm({ ...item, date: item.date ? dayjs.utc(item.date).local() : dayjs(),
+        weightBaht: String(item.weightBaht || ""),
+        weightGram: String(item.weightGram || ""),
+        amount:     String(item.amount     || ""),
+      });
+      setEditId(row.id);
+    } catch (e) { notify((e as Error).message, "error"); }
+    finally { setOpening(null); }
   };
 
   const saveEdit = async () => {
-    if (editIndex === null) return;
-    const original = filteredData[page * rowsPerPage + editIndex];
+    if (editId === null || savingEdit) return;
+    const original = editingItem;
+    if (!original) { notify("ไม่พบบิลที่กำลังแก้ กรุณากดแก้ไขใหม่", "error"); setEditId(null); return; }
     const id = original.id;
+
+    const amount = parseFloat(String(form.amount ?? "").replace(/,/g, ""));
+    if (!Number.isFinite(amount) || amount <= 0) { notify("จำนวนเงินต้องมากกว่า 0", "error"); return; }
 
     // คงเวลา (ชั่วโมง/นาที/วินาที) ของ record เดิม แม้ผู้ใช้จะเลือกวันใหม่
     // เพราะ DatePicker คืนค่าที่เวลา 00:00 เสมอ
@@ -282,6 +319,7 @@ export default function BarGoldList() {
     const lines = editLines ? toApiLines(editLines) : undefined;
     if (lines && lines.length === 0) { notify("ต้องมีรายการแท่งอย่างน้อย 1 รายการ", "error"); return; }
 
+    setSavingEdit(true);
     try {
       const res = await fetch(`${API}/update/${id}`, {
         method: "PUT",
@@ -294,7 +332,7 @@ export default function BarGoldList() {
           address:   form.address ?? "",
           phone:     form.phone ?? "",
           remark:    form.remark ?? "",
-          amount:    parseFloat(String(form.amount || 0)),
+          amount,
           lines,     // ไม่ส่ง = รายการแท่งเดิม (น้ำหนักคำนวณจากรายการแท่ง แก้ตรงๆ ไม่ได้แล้ว)
         }),
       });
@@ -303,8 +341,30 @@ export default function BarGoldList() {
         throw new Error(typeof j?.detail === "string" ? j.detail : "บันทึกไม่สำเร็จ");
       }
       notify("บันทึกเรียบร้อย", "success");
-      setEditIndex(null); setEditLines(null); fetchData(); reloadStock();
+      setEditId(null); setEditLines(null); fetchData(); reloadStock();
     } catch (e) { notify((e as Error).message || "บันทึกไม่สำเร็จ", "error"); }
+    finally { setSavingEdit(false); }
+  };
+
+  const printItem = async (row: typeof data[number]) => {
+    setOpening(row.id);
+    try {
+      const item = await fetchFull(row.id);
+      print({
+        type: "bar",
+        firstname: item.firstname,
+        lastname:  item.lastname,
+        idcard:    item.idcard,
+        phone:     item.phone,
+        address:   item.address,
+        weight:    item.weightBaht,
+        amount:    item.amount,
+        goldType:  item.mode === 'buy' ? 'ขายออก (ร้านขายให้ลูกค้า)' : 'ซื้อเข้า (ลูกค้าขายให้ร้าน)',
+        remark: item.remark ?? undefined,
+        date:      dayjs.utc(item.date).local().format(),
+      });
+    } catch (e) { notify((e as Error).message, "error"); }
+    finally { setOpening(null); }
   };
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -492,8 +552,6 @@ export default function BarGoldList() {
                   { h: 'วันที่/เวลา' },
                   { h: 'ชื่อ' },
                   { h: 'นามสกุล' },
-                  { h: 'เลขบัตร', xs: true },
-                  { h: 'ที่อยู่',  xs: true },
                   { h: 'เบอร์โทร' },
                   { h: 'น้ำหนัก (บาท)', right: true },
                   { h: 'น้ำหนัก (กรัม)', right: true, xs: true },
@@ -512,7 +570,7 @@ export default function BarGoldList() {
             <TableBody>
               {displayedData.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={mode === 'buy' ? 12 : 11} align="center" sx={{ py: 8, color: G.textMuted }}>
+                  <TableCell colSpan={mode === 'buy' ? 10 : 9} align="center" sx={{ py: 8, color: G.textMuted }}>
                     <SearchIcon sx={{ fontSize: 40, mb: 1, opacity: .4, display: 'block', mx: 'auto' }} />
                     <Typography sx={{ fontSize: 14, color: G.textMuted }}>
                       {search ? `ไม่พบ "${search}"` : 'ยังไม่มีข้อมูล'}
@@ -529,12 +587,12 @@ export default function BarGoldList() {
                   {mode === 'buy' && (
                     <TableCell padding="checkbox">
                       <Tooltip title={taxMap.has(item.id) ? `อยู่ในใบกำกับเลขที่ ${taxMap.get(item.id)!.number} แล้ว` : "เลือกเพื่อออกใบกำกับรวม"} arrow>
-                        <span><Checkbox size="small" checked={taxSel.has(item.id)} disabled={taxMap.has(item.id) || editIndex !== null}
+                        <span><Checkbox size="small" checked={taxSel.has(item.id)} disabled={taxMap.has(item.id) || editId !== null}
                           onChange={() => toggleTaxSel(item.id)} sx={{ color: G.textMuted, '&.Mui-checked': { color: G.success } }} /></span>
                       </Tooltip>
                     </TableCell>
                   )}
-                  {editIndex === i ? (
+                  {editId === item.id ? (
                     <>
                       <TableCell>
                         <LocalizationProvider dateAdapter={AdapterDayjs}>
@@ -543,17 +601,20 @@ export default function BarGoldList() {
                             slotProps={{ textField: { size: 'small', sx: { minWidth: 140 } } }} />
                         </LocalizationProvider>
                       </TableCell>
-                      {[
-                        { field: 'firstname' }, { field: 'lastname' },
-                        { field: 'idcard', xs: true }, { field: 'address', xs: true },
-                        { field: 'phone' },
-                      ].map(({ field, xs }) => (
-                        <TableCell key={field} sx={xs ? { display: { xs: 'none', md: 'table-cell' } } : undefined}>
-                          <TextField size="small" name={field}
-                            value={(form as Record<string,unknown>)[field] as string || ''}
-                            onChange={handleChange} fullWidth />
-                        </TableCell>
-                      ))}
+                      <TableCell>
+                        <TextField size="small" name="firstname" value={form.firstname || ''} onChange={handleChange} fullWidth />
+                      </TableCell>
+                      <TableCell>
+                        {/* เลขบัตร/ที่อยู่ไม่แสดงในตาราง แต่ยังแก้ได้ตอนกดแก้ไข */}
+                        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.75, minWidth: 180 }}>
+                          <TextField size="small" name="lastname" label="นามสกุล" value={form.lastname || ''} onChange={handleChange} fullWidth />
+                          <TextField size="small" name="idcard" label="เลขบัตร" value={form.idcard || ''} onChange={handleChange} fullWidth />
+                          <TextField size="small" name="address" label="ที่อยู่" value={form.address || ''} onChange={handleChange} fullWidth />
+                        </Box>
+                      </TableCell>
+                      <TableCell>
+                        <TextField size="small" name="phone" value={form.phone || ''} onChange={handleChange} fullWidth />
+                      </TableCell>
                       <TableCell align="right">
                         <Typography sx={{ fontFamily: MONO, fontSize: 13, fontWeight: 600, color: G.brass }}>
                           {(editTotals ? editTotals.baht : Number(item.weightBaht) || 0).toFixed(editTotals ? 4 : 2)}
@@ -574,7 +635,8 @@ export default function BarGoldList() {
                       </TableCell>
                       <TableCell align="right">
                         <TextField size="small" name="amount" type="number"
-                          value={form.amount || ''} onChange={handleChange} fullWidth />
+                          value={form.amount || ''} onChange={handleChange} fullWidth
+                          inputProps={{ min: 0 }} />
                       </TableCell>
                       <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>
                         <TextField size="small" name="remark"
@@ -593,14 +655,6 @@ export default function BarGoldList() {
                       </TableCell>
                       <TableCell><Typography sx={{ fontSize: 13, color: G.text }}>{item.firstname}</Typography></TableCell>
                       <TableCell><Typography sx={{ fontSize: 13, color: G.text }}>{item.lastname}</Typography></TableCell>
-                      <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}><Typography sx={{ fontSize: 12, color: G.textSub, fontFamily: MONO }}>{item.idcard}</Typography></TableCell>
-                      <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>
-                        <Tooltip title={item.address} arrow>
-                          <Typography sx={{ fontSize: 12, color: G.textSub, maxWidth: 120, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                            {item.address}
-                          </Typography>
-                        </Tooltip>
-                      </TableCell>
                       <TableCell><Typography sx={{ fontSize: 13, color: G.textSub, fontFamily: MONO }}>{item.phone}</Typography></TableCell>
                       <TableCell align="right">
                         <Typography sx={{ fontFamily: MONO, fontSize: 13, fontWeight: 600, color: G.brass }}>
@@ -628,48 +682,44 @@ export default function BarGoldList() {
                   )}
                   <TableCell align="center">
                     <Box sx={{ display: 'flex', gap: 0.75, justifyContent: 'center' }}>
-                      {editIndex === i ? (
+                      {editId === item.id ? (
                         <Tooltip title="บันทึก" arrow>
-                          <IconButton size="small" onClick={saveEdit}
-                            sx={{ color: G.success, bgcolor: alpha(G.success, 0.1), borderRadius: '7px',
-                              '&:hover': { bgcolor: alpha(G.success, 0.18) } }}>
-                            <Save sx={{ fontSize: 16 }} />
-                          </IconButton>
+                          <span>
+                            <IconButton size="small" onClick={saveEdit} disabled={savingEdit}
+                              sx={{ color: G.success, bgcolor: alpha(G.success, 0.1), borderRadius: '7px',
+                                '&:hover': { bgcolor: alpha(G.success, 0.18) } }}>
+                              {savingEdit
+                                ? <CircularProgress size={14} sx={{ color: G.success }} />
+                                : <Save sx={{ fontSize: 16 }} />}
+                            </IconButton>
+                          </span>
                         </Tooltip>
                       ) : (
                         <Tooltip title="แก้ไข" arrow>
-                          <IconButton size="small" onClick={() => startEdit(i)}
-                            sx={{ color: G.accent, bgcolor: alpha(G.accent, 0.1), borderRadius: '7px',
-                              '&:hover': { bgcolor: alpha(G.accent, 0.18) } }}>
-                            <Edit sx={{ fontSize: 16 }} />
-                          </IconButton>
+                          <span>
+                            <IconButton size="small" onClick={() => startEdit(item)}
+                              disabled={opening === item.id || editId !== null}
+                              sx={{ color: G.accent, bgcolor: alpha(G.accent, 0.1), borderRadius: '7px',
+                                '&:hover': { bgcolor: alpha(G.accent, 0.18) } }}>
+                              {opening === item.id
+                                ? <CircularProgress size={14} sx={{ color: G.accent }} />
+                                : <Edit sx={{ fontSize: 16 }} />}
+                            </IconButton>
+                          </span>
                         </Tooltip>
                       )}
 
                       {/* ✅ ปุ่มพิมพ์ — เพิ่มตรงนี้ */}
-                      {editIndex === null && (
+                      {editId === null && (
                         <Tooltip title="พิมพ์ใบเสร็จ" arrow>
-                          <IconButton size="small"
-                            onClick={() => print({
-                              type: "bar",
-                              firstname: item.firstname,
-                              lastname:  item.lastname,
-                              idcard:    item.idcard,
-                              phone:     item.phone,
-                              address:   item.address,
-                              weight:    item.weightBaht,
-                              amount:    item.amount,
-                              goldType:  mode === 'buy' ? 'ขายออก (ร้านขายให้ลูกค้า)' : 'ซื้อเข้า (ลูกค้าขายให้ร้าน)',
-                              remark: item.remark ?? undefined,
-                              date:      dayjs.utc(item.date).local().format(),
-                            })}
+                          <IconButton size="small" onClick={() => printItem(item)} disabled={opening === item.id}
                             sx={{ color: G.brass, bgcolor: alpha(G.brass, 0.1), borderRadius: '7px',
                               '&:hover': { bgcolor: alpha(G.brass, 0.18) } }}>
                             <Print sx={{ fontSize: 16 }} />
                           </IconButton>
                         </Tooltip>
                       )}
-                      {editIndex === null && mode === 'buy' && (() => {
+                      {editId === null && mode === 'buy' && (() => {
                         const inv = taxMap.get(item.id);
                         return (
                           <Tooltip title={inv ? `ใบกำกับภาษีเลขที่ ${inv.number} (พิมพ์ซ้ำ / ยกเลิก)` : "ออกใบกำกับภาษี (บิลนี้บิลเดียว)"} arrow>
@@ -682,7 +732,7 @@ export default function BarGoldList() {
                         );
                       })()}
 
-                      {editIndex === null && amlMap.get(item.id)?.status === "report" && (() => {
+                      {editId === null && amlMap.get(item.id)?.status === "report" && (() => {
                         const rec = amlMap.get(item.id)!;
                         return (
                           <Tooltip title={`พิมพ์แบบ ปปง. เลขที่ ${amlRefText(rec)}`} arrow>
@@ -696,7 +746,7 @@ export default function BarGoldList() {
                           </Tooltip>
                         );
                       })()}
-                      {editIndex === null && (() => {
+                      {editId === null && (() => {
                         const strs = strMap.get(item.id) ?? [];
                         return (
                           <Tooltip arrow title={strs.length
@@ -711,7 +761,7 @@ export default function BarGoldList() {
                         );
                       })()}
                       <Tooltip title="ลบ" arrow>
-                        <IconButton size="small" onClick={() => handleDelete(item.id)} disabled={deleting === item.id}
+                        <IconButton size="small" onClick={() => handleDelete(item.id)} disabled={deleting === item.id || editId === item.id}
                           sx={{ color: G.danger, bgcolor: alpha(G.danger, 0.1), borderRadius: '7px',
                             '&:hover': { bgcolor: alpha(G.danger, 0.18) } }}>
                           {deleting === item.id
@@ -728,14 +778,12 @@ export default function BarGoldList() {
               {displayedData.length > 0 && (
                 <TableRow sx={{ bgcolor: alpha(G.accent, 0.04), '& td': { borderTop: `1px solid ${G.border}`, py: 1.5, px: 2 } }}>
                   {mode === 'buy' && <TableCell />}
-                  {/* วันที่ + ชื่อ + นามสกุล + เบอร์โทร visible; เลขบัตร + ที่อยู่ hidden */}
-                  <TableCell colSpan={3}>
+                  {/* วันที่ + ชื่อ + นามสกุล + เบอร์โทร */}
+                  <TableCell colSpan={4}>
                     <Typography sx={{ fontSize: 13, fontWeight: 600, color: G.textSub }}>
                       รวม {filteredData.length} รายการ
                     </Typography>
                   </TableCell>
-                  <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }} colSpan={2} />
-                  <TableCell />
                   <TableCell align="right">
                     <Typography sx={{ fontFamily: MONO, fontSize: 13, fontWeight: 700, color: G.brass }}>
                       {totals.totalWeightBaht.toFixed(2)}
