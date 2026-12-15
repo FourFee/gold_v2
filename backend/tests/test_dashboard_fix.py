@@ -75,3 +75,18 @@ def test_summary_week_matches_graph_week(c):
     s = c.get("/dashboard/summary?period=week&start_date=2026-11-15&end_date=2026-11-21").json()
     g = c.get("/dashboard/all-transactions-graph?period=week&start_date=2026-11-15&end_date=2026-11-21").json()
     assert s["bar_sell_amount"] == 7000 == _point(g, "2026-11-15")["bar_sell_amount"]
+
+
+# ── กราฟไม่นับบิลเว็บ (ชื่อ "จินดา") เหมือนการ์ดสรุป ─────────────────────────────
+def test_graph_excludes_web_bills_like_summary(c):
+    one = sid(c, "1 บาท")
+    bar_bill(c, "buy", [{"size_id": one, "qty": 1}], 61000, date="2026-11-23T05:00:00Z")                 # ลูกค้า
+    bar_bill(c, "buy", [{"size_id": one, "qty": 1}], 60500, first="จินดา", last="", date="2026-11-23T06:00:00Z")   # ขายคืนเว็บ
+    bar_bill(c, "sell", [{"size_id": one, "qty": 2}], 120000, first="จินดา", last="Cs", date="2026-11-23T07:00:00Z")  # ซื้อจากเว็บ
+    s = c.get("/dashboard/summary?period=week&start_date=2026-11-22&end_date=2026-11-28").json()
+    g = c.get("/dashboard/all-transactions-graph?period=week&start_date=2026-11-22&end_date=2026-11-28").json()
+    wk = _point(g, "2026-11-22")
+    assert s["bar_sell_amount"] == wk["bar_sell_amount"] == 61000
+    assert s["bar_buy_amount"] == wk["bar_buy_amount"] == 0
+    allg = c.get("/dashboard/all-transactions-graph?period=all").json()
+    assert sum(r["bar_sell_amount"] for r in allg) == 61000

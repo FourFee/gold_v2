@@ -370,6 +370,8 @@ def get_all_transactions_graph_data(
             agg[k]["platedGold"]   += t.platedGold or 0.0
             agg[k]["gold_out"]     += (t.sellOut or 0.0) + (t.exchange or 0.0)
         for b in bar_transactions:
+            if is_web_bill(b):
+                continue   # 🌐 บิลซื้อ/ขายกับเว็บ ไม่ใช่ลูกค้า — ไม่นับ เหมือนการ์ดสรุป
             k = utc_to_bkk(b.date).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
             if b.mode == "sell":
                 agg[k]["bar_buy"]        += (b.weightBaht or 0.0) * 15.244
@@ -475,6 +477,8 @@ def get_all_transactions_graph_data(
 
     # รวมข้อมูลจาก BarGold
     for b in bar_transactions:
+        if is_web_bill(b):
+            continue   # 🌐 บิลซื้อ/ขายกับเว็บ ไม่ใช่ลูกค้า — ไม่นับ เหมือนการ์ดสรุป
         key = get_sortable_period_key(utc_to_bkk(b.date), period)
         if b.mode == "sell":  # ซื้อเข้า (ลูกค้าขายให้ร้าน)
             raw_aggregated_data[key]["bar_buy"] += (b.weightBaht or 0.0) * 15.244
