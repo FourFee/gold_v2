@@ -23,13 +23,13 @@ import PendingPickupPage from "./pages/PendingPickupPage";
 import WebPortPage from "./pages/WebPortPage";
 import TaxInvoiceReportPage from "./pages/TaxInvoiceReportPage";
 
-import ThemeContextProvider from "./layout/ThemeContext";
+import { ColorModeProvider } from "./theme/ColorModeContext";
 
 const root = ReactDOM.createRoot(document.getElementById("root")!);
 root.render(
   <React.StrictMode>
     <ErrorBoundary>  {/* ✅ เพิ่มตรงนี้ */}
-      <ThemeContextProvider>
+      <ColorModeProvider>
         <BrowserRouter>
           <Routes>
             <Route path="/" element={<MainLayout />}>
@@ -52,7 +52,7 @@ root.render(
             </Route>
           </Routes>
         </BrowserRouter>
-      </ThemeContextProvider>
+      </ColorModeProvider>
     </ErrorBoundary>
   </React.StrictMode>
 );

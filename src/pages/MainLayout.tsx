@@ -1,4 +1,4 @@
-import { useState, useContext } from "react";
+import { useState } from "react";
 import { Outlet, Link, useLocation } from "react-router-dom";
 import {
   Box, CssBaseline, Drawer, Toolbar, AppBar,
@@ -6,7 +6,8 @@ import {
 } from "@mui/material";
 import { useTheme } from "@mui/material/styles";
 import MenuIcon from "@mui/icons-material/Menu";
-import { Brightness4, Brightness7 } from "@mui/icons-material";
+import DarkModeOutlinedIcon from "@mui/icons-material/DarkModeOutlined";
+import LightModeOutlinedIcon from "@mui/icons-material/LightModeOutlined";
 import HandshakeOutlinedIcon    from "@mui/icons-material/HandshakeOutlined";
 import ViewListOutlinedIcon     from "@mui/icons-material/ViewListOutlined";
 import DiamondOutlinedIcon      from "@mui/icons-material/DiamondOutlined";
@@ -20,7 +21,7 @@ import Inventory2OutlinedIcon   from "@mui/icons-material/Inventory2Outlined";
 import PendingActionsOutlinedIcon from "@mui/icons-material/PendingActionsOutlined";
 import PublicOutlinedIcon from "@mui/icons-material/PublicOutlined";
 import RequestQuoteOutlinedIcon from "@mui/icons-material/RequestQuoteOutlined";
-import { ColorModeContext } from "../layout/ThemeContext";
+import { useColorMode } from "../theme/ColorModeContext";
 import { makeG } from "../utils/dashboardTokens";
 import GlobalSearch from "../components/GlobalSearch";
 
@@ -108,7 +109,7 @@ export default function MainLayout() {
   const G = makeG(theme);
   const location = useLocation();
   const [mobileOpen, setMobileOpen] = useState(false);
-  const colorMode = useContext(ColorModeContext);
+  const colorMode = useColorMode();
 
   const drawer = (
     <Box sx={{ height: '100%', display: 'flex', flexDirection: 'column', bgcolor: G.paper }}>
@@ -178,10 +179,14 @@ export default function MainLayout() {
           </Box>
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, flex: 1, justifyContent: 'flex-end' }}>
             <GlobalSearch />
-            <IconButton onClick={colorMode.toggleColorMode}
+            <IconButton onClick={colorMode.toggle}
+              aria-label="toggle color mode"
+              size="small"
               sx={{ color: G.textSub, bgcolor: G.bg, border: `1px solid ${G.border}`, borderRadius: '8px', p: '6px',
                 '&:hover': { borderColor: G.accent, color: G.accent } }}>
-              {colorMode?.mode === "dark" ? <Brightness7 sx={{ fontSize: 18 }} /> : <Brightness4 sx={{ fontSize: 18 }} />}
+              {colorMode.mode === "dark"
+                ? <LightModeOutlinedIcon sx={{ fontSize: 18 }} />
+                : <DarkModeOutlinedIcon sx={{ fontSize: 18 }} />}
             </IconButton>
           </Box>
         </Toolbar>

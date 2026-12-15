@@ -46,6 +46,18 @@ export interface BarSizeInfo {
   target_qty: number;
 }
 
+/** ร่างค่าขั้นต่ำ/เป้าหมายใน Levels Dialog (เก็บเป็น string เพื่อ validate ก่อน parse) */
+export interface LevelDraft {
+  min: string;
+  target: string;
+}
+
+/** Snapshot สำหรับ "คัดลอกจากรอบก่อน" ใน localStorage */
+export interface LevelsSnapshot {
+  saved_at: string;
+  rows: Array<{ size_id: number; min_qty: number; target_qty: number }>;
+}
+
 export type AgingBucket = "fresh" | "watch" | "overdue";
 
 export interface DepositAging {
