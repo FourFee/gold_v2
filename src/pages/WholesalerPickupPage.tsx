@@ -2,6 +2,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import dayjs from "dayjs";
+import "dayjs/locale/th";
 import {
   Box, TextField, Typography, Paper, Button, Stack, Grid, alpha,
   Autocomplete, Snackbar, Alert, Dialog, DialogTitle, DialogContent, DialogActions,
@@ -81,6 +82,14 @@ export default function WholesalerPickupPage() {
         setDeposits(Object.fromEntries(rows.map(r => [r.wholesaler_id, r.balance_965_gram]))))
       .catch(() => setDeposits({}));
   }, []);
+  // ⏳ ทองฝากค้างนาน (aging)
+  const [aging, setAging] = useState<DepositAging[]>([]);
+  const fetchAging = useCallback(() => {
+    fetch(`${API_BASE}/wholesaler-pickup/deposit-aging`).then(r => r.ok ? r.json() : [])
+      .then((rows: DepositAging[]) => setAging(Array.isArray(rows) ? rows : []))
+      .catch(() => setAging([]));
+  }, []);
+  useEffect(() => { fetchAging(); }, [fetchAging]);
   const fineGram = parseFloat(form.fine_gram) || 0;
   const ornGram = parseFloat(form.weight_gram) || 0;
   const given965 = barTotals.gram + fineGram * FINE_TO_965;
@@ -166,6 +175,7 @@ export default function WholesalerPickupPage() {
       }
       notify("บันทึกเรียบร้อย", "success");
       clearForm(); setBars(emptySelection()); setRecvBars(emptySelection());
+      fetchAging();
       navigate("/wholesaler-pickup-list");
     } catch (err) {
       notify((err as Error).message, "error");
@@ -430,6 +440,71 @@ export default function WholesalerPickupPage() {
             </Stack>
           </Grid>
         </Grid>
+      </Paper>
+
+      {/* ⏳ ทองฝากค้างนาน */}
+      <Paper elevation={0} sx={{
+        p: { xs: 2.5, sm: 3 }, borderRadius: 3, maxWidth: 720, mx: 'auto', mt: 2.5,
+        bgcolor: G.paper, border: `1px solid ${G.border}`,
+        boxShadow: '0 1px 0 rgba(27,23,19,.04),0 8px 24px -14px rgba(27,23,19,.14)',
+      }}>
+        <Typography sx={{
+          fontSize: 15, fontWeight: 600, color: G.text, mb: 1.5,
+          display: 'flex', alignItems: 'center', gap: 1,
+          '&::before': { content: '""', width: 4, height: 18, bgcolor: G.accent, borderRadius: 1, display: 'inline-block' },
+        }}>
+          ทองฝากค้างนาน
+        </Typography>
+        {aging.length === 0 ? (
+          <Typography sx={{ fontSize: 13, color: G.textMuted, fontStyle: 'italic' }}>
+            ไม่มีทองฝากค้าง
+          </Typography>
+        ) : (
+          <Stack spacing={1}>
+            {aging.map(row => {
+              const bucketColor: Record<AgingBucket, string> = {
+                fresh: G.success, watch: G.warning, overdue: G.danger,
+              };
+              const bucketBg: Record<AgingBucket, string> = {
+                fresh: G.successBg, watch: G.warningBg, overdue: G.dangerBg,
+              };
+              const bucketLabel: Record<AgingBucket, string> = {
+                fresh: "ใหม่", watch: "เฝ้าระวัง", overdue: "ค้างนาน",
+              };
+              return (
+                <Box key={row.wholesaler_id} sx={{
+                  p: 1.5, borderRadius: '10px', border: `1px solid ${G.border}`,
+                  borderLeft: `3px solid ${bucketColor[row.bucket]}`,
+                  display: 'flex', alignItems: 'center', gap: 1.5, flexWrap: 'wrap',
+                }}>
+                  <Box sx={{ flex: '1 1 160px', minWidth: 0 }}>
+                    <Typography sx={{ fontSize: 14, fontWeight: 600, color: G.text }} noWrap>
+                      {row.wholesaler_name}
+                    </Typography>
+                    <Typography sx={{ fontSize: 11.5, color: G.textMuted }}>
+                      ฝากตั้งแต่ {dayjs(row.oldest_unmatched_date).locale('th').format('D MMM BB')}
+                    </Typography>
+                  </Box>
+                  <Box sx={{ textAlign: 'right' }}>
+                    <Typography sx={{ fontFamily: MONO, fontWeight: 700, fontSize: 15, color: G.text }}>
+                      {row.balance_965_gram.toFixed(3)} <span style={{ fontSize: 11, color: G.textMuted, fontWeight: 400 }}>ก.</span>
+                    </Typography>
+                    <Typography sx={{ fontSize: 11.5, color: G.textMuted, fontFamily: MONO }}>
+                      ค้าง {row.days_outstanding} วัน
+                    </Typography>
+                  </Box>
+                  <Box sx={{
+                    px: 1, py: 0.25, borderRadius: '6px', fontSize: 11, fontWeight: 700,
+                    color: bucketColor[row.bucket], bgcolor: bucketBg[row.bucket],
+                    border: `1px solid ${bucketColor[row.bucket]}`,
+                  }}>
+                    {bucketLabel[row.bucket]}
+                  </Box>
+                </Box>
+              );
+            })}
+          </Stack>
+        )}
       </Paper>
 
       {/* Add wholesaler dialog */}
