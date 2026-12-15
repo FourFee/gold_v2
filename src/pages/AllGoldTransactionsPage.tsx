@@ -69,7 +69,13 @@ export default function AllGoldTransactionsPage() {
   const [editId, setEditId] = useState<number | null>(null);
   const [originalDateIso, setOriginalDateIso] = useState<string | null>(null);
 
-  // 📅 เพิ่มรายการใหม่ + ช่องวันที่ว่าง → ใส่วันนี้ให้อัตโนมัติ (แก้ไขรายการเดิมจะใช้วันที่ของรายการนั้น)
+  // 📅 เพิ่มรายการใหม่ → วันที่เป็น "วันนี้" ทุกครั้งที่เปิดหน้า
+  //    (ไม่ใช้วันที่ที่ค้างในร่างฟอร์มจากวันก่อน · ลงย้อนหลังให้กดเลือกเองในหน้านี้)
+  //    แก้ไขรายการเดิม → ใช้วันที่ของรายการนั้น
+  useEffect(() => {
+    if (!id) setForm(f => ({ ...f, date: dayjs().format('YYYY-MM-DD') }));
+  }, [id, setForm]);
+  // หลังกดบันทึก (ฟอร์มถูกล้าง) → กลับมาเป็นวันนี้
   useEffect(() => {
     if (!id && !form.date) setForm(f => ({ ...f, date: dayjs().format('YYYY-MM-DD') }));
   }, [id, form.date, setForm]);
