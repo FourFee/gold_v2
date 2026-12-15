@@ -4,6 +4,9 @@ import { API_BASE } from "../config";
 export interface GoldPriceData {
   update_date: string;
   update_time: string;
+  /** true = backend ดึงราคาใหม่ไม่ได้ ส่งราคาล่าสุดที่เคยดึงได้มาแทน — ห้ามใช้ตั้งราคาโดยไม่ตรวจ */
+  stale?: boolean;
+  fetched_at?: string | null;
   price: {
     gold:     { buy: string; sell: string };
     gold_bar: { buy: string; sell: string };

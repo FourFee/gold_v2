@@ -15,6 +15,7 @@ import AddIcon from "@mui/icons-material/Add";
 import SettingsOutlinedIcon from "@mui/icons-material/SettingsOutlined";
 import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
 
+import { errText } from "../utils/errText";
 import { API_BASE, GOLD_BAHT_TO_GRAM_ORNAMENT } from "../config";
 import { useNotify } from "../hooks/useNotify";
 import { usePersistedForm } from "../hooks/usePersistedForm";
@@ -160,7 +161,7 @@ export default function WholesalerPickupPage() {
       });
       if (!res.ok) {
         const detail = await res.json().catch(() => ({}));
-        throw new Error(detail?.detail ? String(detail.detail) : `บันทึกไม่สำเร็จ (${res.status})`);
+        throw new Error(errText(detail?.detail, `บันทึกไม่สำเร็จ (${res.status})`));
       }
       notify("บันทึกเรียบร้อย", "success");
       clearForm(); setBars(emptySelection()); setRecvBars(emptySelection());
@@ -437,7 +438,7 @@ export default function WholesalerPickupPage() {
         <DialogContent>
           <TextField fullWidth label="ชื่อร้าน" value={newWsName}
             onChange={e => setNewWsName(e.target.value)}
-            onKeyDown={e => { if (e.key === 'Enter') handleAddWholesaler(); }}
+            onKeyDown={e => { if (e.key === 'Enter' && !savingWs) handleAddWholesaler(); }}
             sx={{ ...inputSx, mt: 1 }} autoFocus />
         </DialogContent>
         <DialogActions sx={{ px: 3, pb: 2, gap: 1 }}>

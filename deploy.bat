@@ -13,12 +13,12 @@ if %errorlevel% neq 0 (
     exit /b 1
 )
 
-echo [2/4] Uploading frontend...
+echo [2/4] Uploading frontend (old JS/CSS files from previous deploys are removed)...
 tar -czf build.tar.gz -C build .
 scp build.tar.gz %SERVER%:/var/www/html/
 if %errorlevel% neq 0 goto :fail
 if exist build.tar.gz del build.tar.gz
-ssh %SERVER% "cd /var/www/html && tar -xzf build.tar.gz && rm build.tar.gz && chown -R www-data:www-data /var/www/html && chmod -R 755 /var/www/html"
+ssh %SERVER% "cd /var/www/html && tar -xzf build.tar.gz && rm build.tar.gz && find /var/www/html/static -type f -mmin +60 -delete && chown -R www-data:www-data /var/www/html && chmod -R 755 /var/www/html"
 if %errorlevel% neq 0 goto :fail
 
 rem Backend: copy code files only. NEVER copy *.db (the server keeps the real customer data)

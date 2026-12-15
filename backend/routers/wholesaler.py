@@ -59,7 +59,7 @@ class WholesalerPickupCreate(BaseModel):
     weight_baht: float = Field(0.0, ge=0)        # ทองรูปพรรณที่ได้กลับ (บาท)
     weight_gram: float = 0.0
     bar_used_baht: float = 0.0
-    making_fee: float = 0.0
+    making_fee: float = Field(0.0, ge=0)          # ค่ากำเหน็จ ห้ามติดลบ
     remark: Optional[str] = ""
     # 🪙 แท่งจากตู้ที่เอาไปแลก (ขนาด × จำนวน) → ตัดสต๊อก และคำนวณ bar_used_baht ให้อัตโนมัติ
     #    ไม่ส่ง = แบบเดิม (กรอก bar_used_baht เอง ไม่ตัดสต๊อก)
@@ -76,7 +76,7 @@ class WholesalerPickupUpdate(BaseModel):
     weight_baht: Optional[float] = None
     weight_gram: Optional[float] = None
     bar_used_baht: Optional[float] = None
-    making_fee: Optional[float] = None
+    making_fee: Optional[float] = Field(None, ge=0)
     remark: Optional[str] = None
     bar_lines: Optional[List[BarLineIn]] = None   # ส่งมา = เปลี่ยนแท่งที่ใช้แลก
     fine_gram_used: Optional[float] = Field(None, ge=0)

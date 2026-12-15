@@ -830,7 +830,7 @@ export default function BarGoldList() {
         </Box>
         <Grid container>
           {[
-            { label: 'รายการทั้งหมด', value: data.length, color: G.accent },
+            { label: 'รายการทั้งหมด', value: data.filter(d => d.mode === 'buy' || d.mode === 'sell').length, color: G.accent },   // ไม่นับรายการแลกเปลี่ยน
             { label: 'รายการที่แสดง', value: filteredData.length, color: G.success },
             { label: 'น้ำหนักเฉลี่ย (บาท)', value: filteredData.length > 0 ? (totals.totalWeightBaht / filteredData.length).toFixed(2) : '0.00', color: G.brass },
             { label: 'มูลค่าเฉลี่ย (฿)', value: filteredData.length > 0 ? (totals.totalAmount / filteredData.length).toFixed(2) : '0.00', color: G.textSub },

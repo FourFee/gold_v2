@@ -1,0 +1,29 @@
+
+=== 0) ตรวจก่อนเริ่ม ===
+OK
+
+=== 1) backup ฐานข้อมูล ===
+-rw-r--r-- 1 root root 1.7M Dec 15 02:41 /root/gold_backups/manual/gold_data_before_setup_20261215_050812.db
+
+=== 2) service gold-backend ===
+คัดลอกค่า environment เดิม: 
+สร้าง /etc/systemd/system/gold-backend.service แล้ว
+ตั้งให้เปิดเองตอนบูตแล้ว
+ปิดตัวเดิมที่สั่งรันด้วยมือ (PID: 3989779) แล้วเปิดผ่าน service — เว็บหยุดไม่กี่วินาที
+✅ backend ทำงานผ่าน service แล้ว (ทดสอบได้ HTTP 400)
+
+=== 3) swap 2 GB ===
+เพิ่ม swap แล้ว
+               total        used        free      shared  buff/cache   available
+Mem:           960Mi       502Mi       116Mi        12Mi       541Mi       458Mi
+Swap:          2.0Gi          0B       2.0Gi
+
+=== 4) เพดาน log ระบบ 200 MB ===
+Vacuuming done, freed 0B of archived journals from /run/log/journal/7d542ba9dd045bfa8e6e91166846a975.
+Archived and active journals take up 196.8M in the file system.
+
+=== สรุป ===
+/dev/vda1        24G  7.2G   16G  31% /
+enabled
+active
+backup ก่อนเริ่ม: /root/gold_backups/manual/gold_data_before_setup_20261215_050812.db

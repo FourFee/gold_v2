@@ -48,6 +48,28 @@ TRACKED = {
 }
 
 
+# 🔒 PDPA: ข้อมูลส่วนตัวลูกค้าไม่เก็บเต็มใน audit log (ลบบิลแล้วข้อมูลต้องไม่ค้างอยู่ที่นี่)
+#    เก็บแค่พอให้รู้ว่ามีการเปลี่ยน: เลขบัตร/เบอร์ = 4 ตัวท้าย, ที่อยู่ = มี/ไม่มี
+PII_ENTITIES = {"bar_gold", "ornament_gold", "pawn"}
+
+
+def _mask(field: str, val):
+    if val in (None, ""):
+        return val
+    s = str(val)
+    if field in ("idcard", "phone"):
+        return "*" * max(len(s) - 4, 0) + s[-4:]
+    if field == "address":
+        return "[มีที่อยู่]"
+    return val
+
+
+def _masked(obj, field: str, val):
+    if TRACKED.get(type(obj)) in PII_ENTITIES:
+        return _mask(field, val)
+    return val
+
+
 def _serialize(obj) -> dict:
     """แปลง SQLAlchemy object เป็น dict (skip _sa_instance_state)"""
     result = {}
@@ -55,7 +77,7 @@ def _serialize(obj) -> dict:
         val = getattr(obj, col.key, None)
         if isinstance(val, datetime):
             val = val.isoformat()
-        result[col.key] = val
+        result[col.key] = _masked(obj, col.key, val)
     return result
 
 
@@ -72,7 +94,8 @@ def _changes_dict(obj) -> dict:
                 before = before.isoformat()
             if isinstance(after, datetime):
                 after = after.isoformat()
-            changes[attr.key] = {"before": before, "after": after}
+            changes[attr.key] = {"before": _masked(obj, attr.key, before),
+                                 "after": _masked(obj, attr.key, after)}
     return changes
 
 

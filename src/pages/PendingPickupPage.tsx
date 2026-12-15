@@ -86,10 +86,25 @@ export default function PendingPickupPage() {
     weight: b.weightBaht, amount: b.amount, remark: b.remark, receiptNo: String(b.id),
     date: dayjs.utc(b.date).toISOString(), items: itemsText(b.items),
   });
-  const printStub = (b: PendingBill) =>
-    print({ ...receiptBase(b), type: "bar_stub", goldType: "ขายออก (รอรับทอง)", copies: ["ฉบับร้าน", "ฉบับลูกค้า"] });
-  const printRealBill = (b: PendingBill) =>
-    print({ ...receiptBase(b), type: "bar", goldType: "ขายออก (ร้านขายให้ลูกค้า)" });
+  // 🔒 รายการค้างส่งไม่มีเลขบัตร/ที่อยู่ → ดึงบิลเต็มตอนพิมพ์
+  const withFull = async (b: PendingBill): Promise<PendingBill | null> => {
+    try {
+      const res = await fetch(`${API_BASE}/bar-gold/get/${b.id}`);
+      if (!res.ok) throw new Error();
+      return { ...b, ...(await res.json()) };
+    } catch {
+      setToast({ msg: "โหลดข้อมูลบิลเพื่อพิมพ์ไม่สำเร็จ", sev: "error" });
+      return null;
+    }
+  };
+  const printStub = async (b: PendingBill) => {
+    const f = await withFull(b); if (!f) return;
+    print({ ...receiptBase(f), type: "bar_stub", goldType: "ขายออก (รอรับทอง)", copies: ["ฉบับร้าน", "ฉบับลูกค้า"] });
+  };
+  const printRealBill = async (b: PendingBill) => {
+    const f = await withFull(b); if (!f) return;
+    print({ ...receiptBase(f), type: "bar", goldType: "ขายออก (ร้านขายให้ลูกค้า)" });
+  };
 
   const confirmDeliver = async () => {
     if (!deliver) return;

@@ -7,6 +7,7 @@ import { AdapterDayjs } from "@mui/x-date-pickers/AdapterDayjs";
 import { Box, TextField, Typography, Paper, Button, Stack, Grid, alpha } from "@mui/material";
 import { useTheme } from "@mui/material/styles";
 import { API_BASE } from "../config";
+import { errText } from "../utils/errText";
 import BarLinesEditor, { emptySelection, selectionFromItems, selectionItemsText, selectionTotals, toApiLines, useBarSizes, type BarSelection } from "../components/BarLinesEditor";
 import { Snackbar, Alert } from "@mui/material";
 import { useNotify } from "../hooks/useNotify";
@@ -148,7 +149,7 @@ export default function BarGoldPage() {
     });
     if (!res.ok) {
       const detail = await res.json().catch(() => ({}));
-      throw new Error(detail?.detail ? String(detail.detail) : `บันทึกไม่สำเร็จ (${res.status})`);
+      throw new Error(errText(detail?.detail, `บันทึกไม่สำเร็จ (${res.status})`));
     }
     return res.json();
   };
@@ -188,6 +189,13 @@ export default function BarGoldPage() {
     finally { setSaving(false); }
   };
   const handleSave = () => doSave(false);
+  // 🖨️ พิมพ์โดยยังไม่บันทึก = ใบร่าง — ตรวจข้อมูลก่อน และพิมพ์คำว่า "ร่าง" ไว้ในหมายเหตุ
+  const handlePrintDraft = () => {
+    const v = validate(); if (!v) return;
+    print({ type: "bar", firstname: form.firstname, lastname: form.lastname, idcard: form.idcard, phone: form.phone, address: form.address,
+      weight: weightBahtNum, amount: v.a, goldType: mode === "buy" ? "ขายออก" : "ซื้อเข้า",
+      remark: `[ร่าง — ยังไม่ได้บันทึก] ${form.remark || ""}`.trim() });
+  };
   const handleSaveAndPrint = () => doSave(true);
 
   const handleReadCard = async () => {
@@ -386,10 +394,10 @@ export default function BarGoldPage() {
                 {saving ? "กำลังบันทึก..." : "บันทึก"}
               </Button>
               <Button startIcon={<PrintIcon />} variant="outlined"
-                onClick={() => print({ type: "bar", firstname: form.firstname, lastname: form.lastname, idcard: form.idcard, phone: form.phone, address: form.address, weight: weightBahtNum, amount: parseFloat(form.amount) || 0, goldType: mode === "buy" ? "ขายออก" : "ซื้อเข้า", remark: form.remark })}
+                onClick={handlePrintDraft}
                 sx={{ borderRadius: '10px', borderColor: G.border, color: G.textSub, minHeight: 44,
                   '&:hover': { borderColor: G.accent, color: G.accent } }}>
-                พิมพ์ใบเสร็จ
+                พิมพ์ร่าง (ยังไม่บันทึก)
               </Button>
               <Button variant="contained" onClick={handleSaveAndPrint} disabled={saving}
                 sx={{ borderRadius: '10px', bgcolor: G.accent, minHeight: 44, fontWeight: 600,

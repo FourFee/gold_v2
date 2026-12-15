@@ -6,6 +6,7 @@ from routers.tax_invoice import assert_not_invoiced  # 🧾 บิลที่�
 from models import OrnamentGold
 from schemas import OrnamentGoldCreate, OrnamentGoldCreateWithAml
 from routers.aml import create_aml_record, row_with_aml
+from routers.bar_gold import assert_no_aml
 from sqlalchemy import desc, asc
 
 router = APIRouter()
@@ -64,6 +65,7 @@ def delete_ornament_gold(id: int, db: Session = Depends(get_db)):
     if obj is None:
         raise HTTPException(status_code=404, detail="ไม่พบข้อมูล")
     assert_not_invoiced(db, "ornament_gold", id)
+    assert_no_aml(db, "ornament_gold", id)
     db.delete(obj)
     db.commit()
     return {"status": "deleted"}

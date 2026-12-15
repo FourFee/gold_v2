@@ -11,5 +11,6 @@ class IDCard(BaseModel):
 
 @app.post("/api/idcard")
 def receive_idcard(data: IDCard):
-    print(f"[{datetime.now()}] ได้รับข้อมูลบัตร:", data)
+    # 🔒 ไม่พิมพ์ชื่อ/ที่อยู่/เลขบัตรเต็มลง log (PDPA)
+    print(f"[{datetime.now()}] ได้รับข้อมูลบัตร: ****{data.citizen_id[-4:]}")
     return {"status": "ok"}

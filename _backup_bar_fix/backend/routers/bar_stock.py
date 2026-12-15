@@ -1,0 +1,114 @@
+# path: gold/backend/routers/bar_stock.py
+# 📦 สต๊อกทองแท่งแยกตามขนาด: ดูยอดคงเหลือ, นับสต๊อก/ปรับยอด, ดูความเคลื่อนไหว
+
+from datetime import datetime, timezone
+from typing import Optional
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy import desc
+from sqlalchemy.orm import Session
+
+from database import get_db
+from models import BarGold, BarSize, BarStockMove, WholesalerPickup
+from schemas import BarStockCount
+from bar_stock_service import (SOURCE_LABELS, has_opening, stock_by_size,
+                               stock_summary)
+
+router = APIRouter(tags=["Bar Stock"])
+
+
+@router.get("/bar-stock/sizes")
+def list_sizes(db: Session = Depends(get_db)):
+    """ขนาดแท่งที่ใช้งาน (เรียงจากเล็กไปใหญ่) สำหรับหน้าฟอร์ม"""
+    sizes = db.query(BarSize).filter(BarSize.active).order_by(BarSize.sort_order, BarSize.id).all()
+    return [{"id": s.id, "code": s.code, "label": s.label,
+             "weight_gram": s.weight_gram, "weight_baht": s.weight_baht,
+             "enforce_stock": bool(s.enforce_stock)} for s in sizes]
+
+
+@router.get("/bar-stock")
+def get_stock(db: Session = Depends(get_db)):
+    """ยอดคงเหลือแต่ละขนาด (ไม่รวมแท่ง 'อื่นๆ')"""
+    return stock_summary(db)
+
+
+@router.post("/bar-stock/count")
+def count_stock(data: BarStockCount, db: Session = Depends(get_db)):
+    """บันทึกผลการนับแท่งจริงในตู้
+
+    - ครั้งแรก = ยอดยกมา (opening) ทุกขนาดที่ส่งมา
+    - ครั้งต่อไป = ปรับยอด (adjust) เฉพาะขนาดที่นับได้ไม่ตรงกับระบบ
+    ส่งมาเฉพาะขนาดที่นับก็ได้ ขนาดที่ไม่ส่งจะไม่ถูกแตะ
+    """
+    sizes = {s.id: s for s in db.query(BarSize).all()}
+    first = not has_opening(db)
+    source = "opening" if first else "adjust"
+    stock = stock_by_size(db)
+    now = datetime.now(timezone.utc)
+
+    changes = []
+    seen = set()
+    for c in data.counts:
+        if c.size_id not in sizes:
+            raise HTTPException(status_code=400, detail=f"ไม่พบขนาดแท่ง id={c.size_id}")
+        if c.size_id in seen:
+            raise HTTPException(status_code=400, detail=f"ส่งขนาด {sizes[c.size_id].label} ซ้ำ")
+        seen.add(c.size_id)
+        current = stock.get(c.size_id, 0)
+        diff = c.qty - current
+        if diff == 0 and not first:
+            continue
+        db.add(BarStockMove(
+            date=now, bar_gold_id=None, size_id=c.size_id, qty=diff,
+            weight_gram=round(abs(diff) * sizes[c.size_id].weight_gram, 4),
+            source=source, note=data.note,
+        ))
+        if diff != 0:
+            changes.append({"label": sizes[c.size_id].label, "system": current,
+                            "counted": c.qty, "diff": diff})
+    db.commit()
+    return {"source": source, "changes": changes, "stock": stock_summary(db)}
+
+
+@router.get("/bar-stock/moves")
+def list_moves(
+    size_id: Optional[int] = Query(None, description="กรองตามขนาดแท่ง"),
+    include_other: bool = Query(False, description="รวมรายการ 'อื่นๆ' ที่ไม่นับสต๊อก"),
+    limit: int = Query(100, ge=1, le=1000),
+    db: Session = Depends(get_db),
+):
+    """ความเคลื่อนไหวสต๊อกล่าสุด (ใหม่ → เก่า)"""
+    q = db.query(BarStockMove)
+    if size_id is not None:
+        q = q.filter(BarStockMove.size_id == size_id)
+    elif not include_other:
+        q = q.filter(BarStockMove.size_id.isnot(None))
+    moves = q.order_by(desc(BarStockMove.date), desc(BarStockMove.id)).limit(limit).all()
+
+    sizes = {s.id: s.label for s in db.query(BarSize).all()}
+    bill_ids = {m.bar_gold_id for m in moves if m.bar_gold_id}
+    bills = {b.id: b for b in db.query(BarGold).filter(BarGold.id.in_(bill_ids)).all()} if bill_ids else {}
+    pickup_ids = {m.wholesaler_pickup_id for m in moves if m.wholesaler_pickup_id}
+    pickups = {p.id: p for p in db.query(WholesalerPickup).filter(WholesalerPickup.id.in_(pickup_ids)).all()} if pickup_ids else {}
+
+    out = []
+    for m in moves:
+        bill = bills.get(m.bar_gold_id)
+        pickup = pickups.get(m.wholesaler_pickup_id)
+        customer = bill.customerName if bill else (
+            f"ร้านส่ง: {pickup.wholesaler.name}" if pickup and pickup.wholesaler else None)
+        out.append({
+            "id": m.id,
+            "date": m.date,
+            "size_id": m.size_id,
+            "label": sizes.get(m.size_id, "อื่นๆ"),
+            "qty": m.qty,
+            "weight_gram": m.weight_gram,
+            "source": m.source,
+            "source_label": SOURCE_LABELS.get(m.source, m.source),
+            "bar_gold_id": m.bar_gold_id,
+            "wholesaler_pickup_id": m.wholesaler_pickup_id,
+            "customer": customer,
+            "note": m.note,
+        })
+    return out

@@ -4,6 +4,7 @@ import { Box, TextField, Typography, Paper, Button, Stack, Grid, alpha } from "@
 import { useTheme } from "@mui/material/styles";
 import { useState } from "react";
 import { API_BASE } from "../config";
+import { errText } from "../utils/errText";
 import { Snackbar, Alert } from "@mui/material";
 import { useNotify } from "../hooks/useNotify";
 import { usePersistedForm } from "../hooks/usePersistedForm";
@@ -97,11 +98,7 @@ export default function OrnamentGoldPage() {
 
     if (!res.ok) {
       const detail = await res.json().catch(() => ({}));
-      throw new Error(
-        detail?.detail
-          ? String(detail.detail)
-          : "บันทึกไม่สำเร็จ"
-      );
+      throw new Error(errText(detail?.detail));
     }
     return res.json();
   };
@@ -136,11 +133,14 @@ export default function OrnamentGoldPage() {
   const handleReadCard = async () => {
     try {
       const res = await fetch("/api/idcard/latest");
+      if (!res.ok) throw new Error();
       const data = await res.json();
-      if (!data?.citizen_id) { notify("ไม่พบข้อมูลบัตร", "error"); return; }
+      if (!data?.citizen_id) { notify("ไม่พบข้อมูลบัตร — เสียบบัตรใหม่แล้วกดอ่านอีกครั้ง", "error"); return; }
       const [fname, lname = ""] = data.name_th.split(" ");
       setForm(prev => ({ ...prev, idcard: data.citizen_id, firstname: fname, lastname: lname, address: data.address }));
       setAml(prev => amlFromCard(data, prev)); // วันออก/หมดอายุ/ผู้ออกบัตร สำหรับแบบ ปปง.
+      // 🔒 ล้างบัตรที่ server ทันที — ลูกค้าคนถัดไปจะไม่ได้ข้อมูลบัตรคนนี้
+      fetch("/api/idcard/clear", { method: "POST" }).catch(() => {});
     } catch { notify("ดึงข้อมูลบัตรล้มเหลว", "error"); }
   };
 

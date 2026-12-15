@@ -22,6 +22,15 @@ LIST_HIDDEN_FIELDS = ("idcard", "address")
 router = APIRouter()
 
 
+def assert_no_aml(db: Session, entity: str, bill_id: int) -> None:
+    """บิลที่มีแบบ ปปง. (1-05-2 หรือ 1-05-10) แล้วห้ามลบ — เอกสารต้องเก็บตามกฎหมาย"""
+    from models import AmlReport, AmlStrReport
+    for model, name in ((AmlReport, "แบบ ปปง.1-05-2"), (AmlStrReport, "รายงานธุรกรรมน่าสงสัย 1-05-10")):
+        if db.query(model.id).filter(model.entity == entity, model.entity_id == bill_id).first():
+            raise HTTPException(status_code=409,
+                                detail=f"บิลนี้มี{name}แล้ว ลบไม่ได้ — ถ้าบันทึกผิดให้แก้ไขบิลแทน")
+
+
 def _row(obj: BarGold, items: list, full: bool = True) -> dict:
     out = {c.name: getattr(obj, c.name) for c in obj.__table__.columns}
     out["items"] = items   # [] = บิลเก่าก่อนแยกขนาด
@@ -125,6 +134,10 @@ def update_bar_gold(id: int, data: BarGoldUpdate, db: Session = Depends(get_db))
 
     changes = data.model_dump(exclude_unset=True, exclude={"lines"})
     changes = {k: v for k, v in changes.items() if v is not None}
+    # 🕖 วันที่ที่ส่งมาพร้อม timezone (Z / +07:00) → UTC naive แบบที่ DB เก็บ
+    #    (เดิมเทียบ aware กับ naive → date_changed เป็น True ทุกครั้ง และ +07:00 ถูกบันทึกเป็นเวลาผิด)
+    if "date" in changes and changes["date"].tzinfo is not None:
+        changes["date"] = changes["date"].astimezone(timezone.utc).replace(tzinfo=None)
 
     if "amount" in changes:
         new_amount = changes["amount"]
@@ -167,6 +180,7 @@ def delete_bar_gold(id: int, db: Session = Depends(get_db)):
     if bar_gold is None:
         raise HTTPException(status_code=404, detail="Not found")
     assert_not_invoiced(db, "bar_gold", id)
+    assert_no_aml(db, "bar_gold", id)
     origins = db.query(BarGold).filter(BarGold.sold_back_bill_id == bar_gold.id).all()
     # คืน/ตัดสต๊อกของบิลนี้ออก (ลบบิลขายคืน → ยอดกลับไปติดลบเป็นทองค้างลูกค้าได้)
     remove_bill_moves(db, bar_gold, allow_oversell=bool(origins))
@@ -209,7 +223,7 @@ def list_pending_pickups(
         raise HTTPException(status_code=400, detail="status ต้องเป็น pending, closed หรือ all")
     bills = q.all()
     items = items_for_bills(db, [b.id for b in bills])
-    return [_row(b, items.get(b.id, [])) for b in bills]
+    return [_row(b, items.get(b.id, []), full=False) for b in bills]   # 🔒 ไม่ส่งเลขบัตร/ที่อยู่ — พิมพ์ใช้ /bar-gold/get/{id}
 
 
 @router.post("/bar-gold/{id}/deliver")

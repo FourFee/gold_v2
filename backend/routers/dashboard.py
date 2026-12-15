@@ -237,7 +237,7 @@ def get_summary(
     orn_sell_weight = sum(t.sellOut for t in orn_sell_rows)
     orn_buy_amount  = sum(t.buyInAmount for t in orn_buy_rows)
     orn_sell_amount = sum(t.sellOutAmount for t in orn_sell_rows)
-    BAHT_TO_GRAM_ORN = 15.2
+    BAHT_TO_GRAM_ORN = 15.2   # ✅ ร้านใช้ 15.2 ก./บาท สำหรับรูปพรรณ (ตั้งใจ ไม่ใช่ 15.16) — ยืนยันโดยเจ้าของ 2026-12-15
     avg_orn_buy_price_per_baht  = (orn_buy_amount  / (orn_buy_weight  / BAHT_TO_GRAM_ORN)) if orn_buy_weight  > 0 else 0.0
     avg_orn_sell_price_per_baht = (orn_sell_amount / (orn_sell_weight / BAHT_TO_GRAM_ORN)) if orn_sell_weight > 0 else 0.0
 
