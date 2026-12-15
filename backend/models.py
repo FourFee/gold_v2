@@ -61,6 +61,9 @@ class BarSize(Base):
     active = Column(Boolean, default=True)
     # False = แท่งเล็ก ยอดประมาณ → นับสต๊อกแต่ขายเกินได้ (แค่เตือน)
     enforce_stock = Column(Boolean, default=True, nullable=False)
+    # 🚨 ระดับเตือนสต๊อกต่ำ: qty < min_qty (และ min_qty > 0) = ต้องสั่งเพิ่ม, target_qty = ยอดที่ควรเติมถึง
+    min_qty = Column(Integer, default=0, nullable=False)
+    target_qty = Column(Integer, default=0, nullable=False)
 
 
 class BarStockMove(Base):
