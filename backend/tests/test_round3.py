@@ -109,3 +109,61 @@ def test_gold_price_fallback_is_marked_stale(monkeypatch):
     out = asyncio.run(gold_price.get_live_gold_price())
     assert out["stale"] is True and out["fetched_at"] == "2026-12-15T01:00:00+00:00"
     assert out["price"]["gold_bar"]["buy"] == "60,000"
+
+
+# ── #18 กันขายแท่งสุดท้ายพร้อมกัน 2 เครื่อง ───────────────────────────────────────
+def test_concurrent_sell_of_last_bar_only_one_wins(tmp_path):
+    """2 thread ขายแท่ง 10 บาทแท่งสุดท้ายพร้อมกัน → ผ่านได้แค่ 1 บิล สต๊อกไม่ติดลบ
+
+    หมายเหตุ: ตอนสร้างบิล INSERT บิลเกิดก่อนเช็กสต๊อก SQLite จึงให้เขียนทีละเครื่องอยู่แล้ว
+    เทสต์นี้กันไม่ให้พฤติกรรมนี้หายไปในอนาคต; lock_stock_writes มีผลจริงกับ count_stock/หยิบร้านส่ง
+    ที่อ่านยอดก่อนเขียน"""
+    import threading
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+    import database
+    import bar_stock_service
+    from models import Base
+    from routers import bar_gold, bar_stock
+
+    engine = create_engine(f"sqlite:///{tmp_path}/race.db", connect_args={"check_same_thread": False, "timeout": 15})
+    Session = sessionmaker(bind=engine)
+    Base.metadata.create_all(bind=engine)
+    s = Session(); bar_stock_service.seed_sizes(s); s.close()
+
+    def _get_db():
+        db = Session()
+        try:
+            yield db
+        finally:
+            db.close()
+    app = FastAPI()
+    for r in (bar_gold, bar_stock):
+        app.include_router(r.router)
+    app.dependency_overrides[database.get_db] = _get_db
+    c = TestClient(app)
+    sizes = c.get("/bar-stock/sizes").json()
+    b10 = next(x["id"] for x in sizes if x["label"] == "10 บาท")
+    c.post("/bar-stock/count", json={"counts": [{"size_id": x["id"], "qty": 1 if x["id"] == b10 else 0} for x in sizes]})
+
+    # ช้าลงระหว่าง "เช็กสต๊อก" กับ "เขียน" ให้ 2 thread ซ้อนกันแน่ๆ
+    orig = bar_stock_service.stock_by_size
+    def slow(*a, **k):
+        out = orig(*a, **k)
+        import time; time.sleep(0.3)
+        return out
+    bar_stock_service.stock_by_size = slow
+    codes = []
+    def sell():
+        r = c.post("/bar-gold/create", json={**bill("buy", [{"size_id": b10, "qty": 1}], 600000)})
+        codes.append(r.status_code)
+    try:
+        ts = [threading.Thread(target=sell) for _ in range(2)]
+        [t.start() for t in ts]; [t.join() for t in ts]
+    finally:
+        bar_stock_service.stock_by_size = orig
+    assert sorted(codes) == [200, 400], codes
+    qty = next(x["qty"] for x in c.get("/bar-stock").json()["sizes"] if x["size_id"] == b10)
+    assert qty == 0

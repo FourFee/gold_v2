@@ -11,8 +11,8 @@ from sqlalchemy.orm import Session
 from database import get_db
 from models import BarGold, BarSize, BarStockMove, WholesalerPickup
 from schemas import BarStockCount
-from bar_stock_service import (SOURCE_LABELS, has_opening, stock_by_size,
-                               stock_summary)
+from bar_stock_service import (SOURCE_LABELS, has_opening, lock_stock_writes,
+                               stock_by_size, stock_summary)
 
 router = APIRouter(tags=["Bar Stock"])
 
@@ -71,6 +71,7 @@ def count_stock(data: BarStockCount, db: Session = Depends(get_db)):
     - ครั้งต่อไป = ปรับยอด (adjust) เฉพาะขนาดที่นับได้ไม่ตรงกับระบบ
     ส่งมาเฉพาะขนาดที่นับก็ได้ ขนาดที่ไม่ส่งจะไม่ถูกแตะ
     """
+    lock_stock_writes(db)   # 🔒 นับพร้อมกับมีการขาย → อ่านยอดหลังอีกฝั่ง commit แล้ว
     sizes = {s.id: s for s in db.query(BarSize).all()}
     first = not has_opening(db)
     source = "opening" if first else "adjust"

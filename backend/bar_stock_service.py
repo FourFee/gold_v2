@@ -117,6 +117,7 @@ def _check_not_negative(db: Session, sizes: Dict[int, BarSize],
 
     allow_oversell=True → ข้ามทั้งหมด (บิลลูกค้าจ่ายก่อน รอรับทอง: ยอดติดลบ = ทองที่ค้างลูกค้า)
     """
+    lock_stock_writes(db)   # 🔒 กันขายพร้อมกัน 2 เครื่อง — ล็อกก่อนอ่านยอด
     if allow_oversell or not has_opening(db):
         return
     before = stock_by_size(db)
