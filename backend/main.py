@@ -6,7 +6,10 @@ from database import create_db
 from audit import install_listeners
 import os
 
-app = FastAPI()
+# 🔒 /docs และ /openapi.json แสดงทุก endpoint (รวมปุ่มลบ) — ปิดบน server, เปิดตอนพัฒนาด้วย ENABLE_DOCS=1
+_docs = os.getenv("ENABLE_DOCS") == "1"
+app = FastAPI(docs_url="/docs" if _docs else None, redoc_url=None,
+              openapi_url="/openapi.json" if _docs else None)
 
 create_db()
 install_listeners()

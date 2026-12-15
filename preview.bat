@@ -12,6 +12,7 @@ python -c "import fastapi, sqlalchemy, uvicorn" 2>nul || python -m pip install -
 echo [3/3] Starting backend (port 8000) and frontend (port 3000) ...
 set "DATABASE_URL=sqlite:///./gold_preview.db"
 set "BROWSER=none"
+set "ENABLE_DOCS=1"
 start "gold backend PREVIEW" /D "%~dp0backend" cmd /k python -m uvicorn main:app --port 8000
 start "gold frontend PREVIEW" /D "%~dp0" cmd /k npm start
 echo.

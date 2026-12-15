@@ -5,7 +5,7 @@ from collections import defaultdict
 from typing import Dict, Iterable, List, Optional
 
 from fastapi import HTTPException
-from sqlalchemy import func, or_
+from sqlalchemy import func, or_, text
 from sqlalchemy.orm import Session
 
 from models import BarGold, BarSize, BarStockMove, PortTx, WholesalerPickup
@@ -96,6 +96,18 @@ def has_opening(db: Session) -> bool:
 
 def _sizes(db: Session) -> Dict[int, BarSize]:
     return {s.id: s for s in db.query(BarSize).all()}
+
+
+def lock_stock_writes(db: Session) -> None:
+    """จองสิทธิ์เขียนฐานข้อมูล (SQLite RESERVED lock) ก่อนอ่านยอดสต๊อกเพื่อตัดสินใจ
+
+    กัน 2 เครื่องขายแท่งสุดท้ายพร้อมกันแล้วผ่านการเช็กทั้งคู่:
+    เครื่องที่ 2 จะรอจนเครื่องแรก commit แล้วค่อยอ่านยอดล่าสุด
+    (เขียนค่าเดิมทับ 1 แถว ไม่เปลี่ยนข้อมูล และไม่ผ่าน ORM จึงไม่ลง audit)
+    """
+    if db.get_bind().dialect.name == "sqlite":
+        db.execute(text("UPDATE bar_size SET sort_order = sort_order "
+                        "WHERE id = (SELECT MIN(id) FROM bar_size)"))
 
 
 def _check_not_negative(db: Session, sizes: Dict[int, BarSize],

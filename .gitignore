@@ -59,3 +59,8 @@ gold_data.db
 *.sql
 *.tgz
 server_backend/
+
+# Local backups made before edits, and server reports (IP / firewall) - keep local only
+_backup_*/
+server_report.txt
+server_setup_result.txt
