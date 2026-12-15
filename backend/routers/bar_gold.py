@@ -9,6 +9,7 @@ from schemas import BarGoldCreateWithAml, BarGoldUpdate, BarLineIn
 from routers.aml import create_aml_record, row_with_aml
 from datetime import datetime, timedelta, timezone
 from bar_stock_service import apply_lines, remove_bill_moves, items_for_bills
+from routers.periods import start_of_week
 
 BKK_TZ = timezone(timedelta(hours=7))
 
@@ -89,7 +90,7 @@ def get_bar_gold_transactions(
         start_date = start_bkk.astimezone(timezone.utc).replace(tzinfo=None)
         query = query.filter(BarGold.date >= start_date)
     elif period == "week":
-        start_bkk = (now_bkk - timedelta(days=now_bkk.weekday())).replace(hour=0, minute=0, second=0, microsecond=0)
+        start_bkk = start_of_week(now_bkk).replace(hour=0, minute=0, second=0, microsecond=0)   # สัปดาห์ร้าน อาทิตย์–เสาร์
         start_date = start_bkk.astimezone(timezone.utc).replace(tzinfo=None)
         query = query.filter(BarGold.date >= start_date)
     elif period == "month":

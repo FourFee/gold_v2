@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 from database import get_db
 from models import PortTx, WholesalerPickup
 from schemas import PortTxIn
+from routers.periods import start_of_week
 from bar_stock_service import (apply_withdraw_lines, items_for_port,
                                remove_port_moves, stock_summary)
 
@@ -45,7 +46,7 @@ def _period_start(period: str) -> Optional[datetime]:
     if period == "day":
         start = now_bkk.replace(hour=0, minute=0, second=0, microsecond=0)
     elif period == "week":
-        start = (now_bkk - timedelta(days=now_bkk.weekday())).replace(hour=0, minute=0, second=0, microsecond=0)
+        start = start_of_week(now_bkk).replace(hour=0, minute=0, second=0, microsecond=0)   # สัปดาห์ร้าน อาทิตย์–เสาร์
     elif period == "month":
         start = now_bkk.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
     elif period == "all":

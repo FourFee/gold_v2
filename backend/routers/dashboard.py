@@ -9,6 +9,7 @@ from bar_stock_service import stock_summary
 from datetime import datetime, timedelta, timezone
 from collections import defaultdict
 from typing import Optional
+from routers.periods import start_of_week, now_bkk, bkk_to_utc, utc_to_bkk
 
 router = APIRouter()
 
@@ -16,9 +17,9 @@ def get_period_label(date: datetime, period: str):
     if period == "day":
         return date.strftime("%d/%m")
     elif period == "week":
-        start_of_week = date - timedelta(days=(date.weekday() + 2) % 7)
-        end_of_week = start_of_week + timedelta(days=6)
-        return f"{start_of_week.strftime('%d/%m')} - {end_of_week.strftime('%d/%m')}"
+        ws = start_of_week(date)
+        we = ws + timedelta(days=6)
+        return f"{ws.strftime('%d/%m')} - {we.strftime('%d/%m')}"
     else: # month
         return date.strftime("%b %Y")
 
@@ -26,7 +27,7 @@ def get_sortable_period_key(date: datetime, period: str):
     if period == "day":
         return date.replace(hour=0, minute=0, second=0, microsecond=0)
     elif period == "week":
-        return (date - timedelta(days=(date.weekday() + 2) % 7)).replace(hour=0, minute=0, second=0, microsecond=0)
+        return start_of_week(date).replace(hour=0, minute=0, second=0, microsecond=0)
     else: # month
         return date.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
 
@@ -110,8 +111,8 @@ def get_summary(
             start_date_obj = selected_date.replace(hour=0, minute=0, second=0, microsecond=0)
             end_date_obj = selected_date.replace(hour=23, minute=59, second=59, microsecond=999999)
         elif period == "week":
-            # คำนวณสัปดาห์เริ่มจากวันจันทร์
-            start_date_obj = selected_date - timedelta(days=(selected_date.weekday() + 2) % 7)
+            # สัปดาห์ร้าน อาทิตย์–เสาร์
+            start_date_obj = start_of_week(selected_date)
             start_date_obj = start_date_obj.replace(hour=0, minute=0, second=0, microsecond=0)
             end_date_obj = start_date_obj + timedelta(days=6, hours=23, minutes=59, seconds=59, microseconds=999999)
         else:  # month
@@ -121,12 +122,12 @@ def get_summary(
     
     # 4. ถ้าไม่มีพารามิเตอร์ใดๆเลย (default)
     else:
-        today = datetime.today()
+        today = now_bkk()   # วันนี้ตามเวลาไทย (server เป็น UTC)
         if period == "day":
             start_date_obj = today.replace(hour=0, minute=0, second=0, microsecond=0)
             end_date_obj = today.replace(hour=23, minute=59, second=59, microsecond=999999)
         elif period == "week":
-            start_date_obj = today - timedelta(days=(today.weekday() + 2) % 7)
+            start_date_obj = start_of_week(today)
             start_date_obj = start_date_obj.replace(hour=0, minute=0, second=0, microsecond=0)
             end_date_obj = start_date_obj + timedelta(days=6, hours=23, minutes=59, seconds=59, microseconds=999999)
         else:  # month
@@ -134,7 +135,11 @@ def get_summary(
             next_month = start_date_obj.replace(month=start_date_obj.month+1, day=1) if start_date_obj.month < 12 else start_date_obj.replace(year=start_date_obj.year+1, month=1, day=1)
             end_date_obj = next_month - timedelta(microseconds=1)
 
-    # ✅ ตอนนี้ได้ start_date_obj และ end_date_obj แล้ว
+    # ✅ ตอนนี้ได้ start_date_obj และ end_date_obj แล้ว (เป็นเวลาไทย)
+    # 🕖 DB เก็บ UTC → แปลงช่วงเวลาไทยเป็น UTC ก่อนกรอง (รายการ 00:00–07:00 ไม่ตกไปวันก่อน)
+    if not all_range:
+        start_date_obj = bkk_to_utc(start_date_obj)
+        end_date_obj = bkk_to_utc(end_date_obj)
     
     # ดึงข้อมูลในช่วงวันที่ที่กำหนด
     all_transactions_period = db.query(AllGoldTransaction).filter(
@@ -352,7 +357,7 @@ def get_all_transactions_graph_data(
             "bar_buy_amount":0.0,"bar_sell_amount":0.0,
             "gold_out":0.0,"total_pawn_flow":0.0})
         for t in transactions:
-            k = t.date.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+            k = utc_to_bkk(t.date).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
             agg[k]["redeem"]       += t.redeem or 0.0
             agg[k]["interest"]     += t.interest or 0.0
             agg[k]["pawn"]         += t.pawn or 0.0
@@ -365,7 +370,7 @@ def get_all_transactions_graph_data(
             agg[k]["platedGold"]   += t.platedGold or 0.0
             agg[k]["gold_out"]     += (t.sellOut or 0.0) + (t.exchange or 0.0)
         for b in bar_transactions:
-            k = b.date.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+            k = utc_to_bkk(b.date).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
             if b.mode == "sell":
                 agg[k]["bar_buy"]        += (b.weightBaht or 0.0) * 15.244
                 agg[k]["bar_buy_amount"] += b.amount or 0.0
@@ -391,7 +396,7 @@ def get_all_transactions_graph_data(
         selected_date = _parse_date(date_str, '%Y-%m-%d')
     # 3. Default
     else:
-        selected_date = datetime.today().replace(hour=0, minute=0, second=0, microsecond=0)
+        selected_date = now_bkk().replace(hour=0, minute=0, second=0, microsecond=0)
     
     # ถ้าไม่มี start_date, end_date ต้องคำนวณตาม period
     if not (start_date and end_date):
@@ -402,7 +407,7 @@ def get_all_transactions_graph_data(
         elif period == "week":
             # 3 เดือนย้อนหลัง (ประมาณ 12 สัปดาห์)
             num_periods = 12
-            start_of_selected_week = selected_date - timedelta(days=(selected_date.weekday() + 2) % 7)
+            start_of_selected_week = start_of_week(selected_date)
             start_date_for_query = start_of_selected_week - timedelta(weeks=num_periods - 1)
         else:  # month
             # 12 เดือนย้อนหลัง
@@ -418,15 +423,18 @@ def get_all_transactions_graph_data(
         end_date_for_query = selected_date
     
 
-    # ดึงข้อมูลในช่วงวันที่ที่กำหนด
+    # ดึงข้อมูลในช่วงวันที่ที่กำหนด — ช่วงเป็นวันไทย ตั้งแต่ 00:00 วันแรก ถึงก่อน 00:00 ของวันถัดจากวันสุดท้าย
+    #   (เดิมใช้ <= วันสุดท้าย 00:00 ทำให้กราฟไม่มีข้อมูลของวันสุดท้าย)
+    q_start = bkk_to_utc(start_date_for_query)
+    q_end = bkk_to_utc(end_date_for_query.replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1))
     transactions = db.query(AllGoldTransaction).filter(
-        AllGoldTransaction.date >= start_date_for_query,
-        AllGoldTransaction.date <= end_date_for_query
+        AllGoldTransaction.date >= q_start,
+        AllGoldTransaction.date < q_end
     ).order_by(AllGoldTransaction.date).all()
     
     bar_transactions = db.query(BarGold).filter(
-        BarGold.date >= start_date_for_query,
-        BarGold.date <= end_date_for_query
+        BarGold.date >= q_start,
+        BarGold.date < q_end
     ).order_by(BarGold.date).all()
     
     # ใช้ defaultdict สำหรับรวมข้อมูล
@@ -451,7 +459,7 @@ def get_all_transactions_graph_data(
 
     # รวมข้อมูลจาก AllGoldTransaction
     for t in transactions:
-        key = get_sortable_period_key(t.date, period)
+        key = get_sortable_period_key(utc_to_bkk(t.date), period)
         
         raw_aggregated_data[key]["gold_out"] += (t.sellOut or 0.0) + (t.exchange or 0.0)
         raw_aggregated_data[key]["redeem"] += (t.redeem or 0.0)
@@ -467,7 +475,7 @@ def get_all_transactions_graph_data(
 
     # รวมข้อมูลจาก BarGold
     for b in bar_transactions:
-        key = get_sortable_period_key(b.date, period)
+        key = get_sortable_period_key(utc_to_bkk(b.date), period)
         if b.mode == "sell":  # ซื้อเข้า (ลูกค้าขายให้ร้าน)
             raw_aggregated_data[key]["bar_buy"] += (b.weightBaht or 0.0) * 15.244
             raw_aggregated_data[key]["bar_buy_amount"] += (b.amount or 0.0)

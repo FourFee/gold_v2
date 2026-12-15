@@ -23,6 +23,7 @@ from schemas import BarLineIn
 from bar_stock_service import (apply_pickup_lines, apply_pickup_received_lines,
                                remove_pickup_moves, items_for_pickups)
 from routers.web_port import hand_9999_balance
+from routers.periods import start_of_week
 
 # เทียบเนื้อทอง: 99.99% 1 กรัม = 0.9999 / 0.965 กรัมของทอง 96.5%
 FINE_TO_965 = 0.9999 / 0.965
@@ -131,7 +132,7 @@ def _period_start(period: str) -> Optional[datetime]:
     if period == "day":
         start_bkk = now_bkk.replace(hour=0, minute=0, second=0, microsecond=0)
     elif period == "week":
-        start_bkk = (now_bkk - timedelta(days=now_bkk.weekday())).replace(
+        start_bkk = start_of_week(now_bkk).replace(   # สัปดาห์ร้าน อาทิตย์–เสาร์
             hour=0, minute=0, second=0, microsecond=0
         )
     elif period == "month":
