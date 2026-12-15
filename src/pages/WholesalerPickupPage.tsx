@@ -1,5 +1,5 @@
 // path: gold/src/pages/WholesalerPickupPage.tsx
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import dayjs from "dayjs";
 import "dayjs/locale/th";
@@ -7,6 +7,7 @@ import {
   Box, TextField, Typography, Paper, Button, Stack, Grid, alpha,
   Autocomplete, Snackbar, Alert, Dialog, DialogTitle, DialogContent, DialogActions,
   IconButton, Tooltip, CircularProgress, List, ListItem,
+  Accordion, AccordionSummary, AccordionDetails, useMediaQuery,
 } from "@mui/material";
 import { LocalizationProvider } from "@mui/x-date-pickers/LocalizationProvider";
 import { DatePicker } from "@mui/x-date-pickers/DatePicker";
@@ -15,6 +16,9 @@ import { useTheme } from "@mui/material/styles";
 import AddIcon from "@mui/icons-material/Add";
 import SettingsOutlinedIcon from "@mui/icons-material/SettingsOutlined";
 import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
+import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
+import BookmarkAddOutlinedIcon from "@mui/icons-material/BookmarkAddOutlined";
+import CloseIcon from "@mui/icons-material/Close";
 
 import { errText } from "../utils/errText";
 import { API_BASE, GOLD_BAHT_TO_GRAM_ORNAMENT } from "../config";
@@ -23,9 +27,12 @@ import { usePersistedForm } from "../hooks/usePersistedForm";
 import { makeG } from "../utils/dashboardTokens";
 import { Wholesaler } from "../types";
 import type { DepositAging, AgingBucket } from "../types/barStock";
-import BarLinesEditor, { emptySelection, selectionTotals, toApiLines, useBarSizes, type BarSelection } from "../components/BarLinesEditor";
+import BarLinesEditor, { emptySelection, selectionTotals, toApiLines, useBarSizes, type BarSelection, type BarSize } from "../components/BarLinesEditor";
 
 const MONO = '"JetBrains Mono", ui-monospace, monospace';
+const DRAWER_WIDTH = 264; // ตาม MainLayout
+const STICKY_PAD_DESKTOP = 100; // padding bottom สำหรับ sticky bar
+const STICKY_PAD_MOBILE = 200;
 
 const INITIAL = {
   wholesaler_id: null as number | null,
@@ -41,11 +48,68 @@ const INITIAL = {
 const FINE_BAR_GRAM = 1000;            // แท่ง 99.99% แท่งละ 1 กิโล
 const FINE_TO_965 = 0.9999 / 0.965;    // เทียบเนื้อทอง 99.99% → กรัม 96.5%
 
+// ───── Quick combo persistence ─────
+interface QuickCombo {
+  id: string;
+  name: string;
+  counts: Record<number, number>; // size_id -> qty
+}
+const COMBO_KEY = "wh-combos";
+
+const DEFAULT_COMBO_SEEDS = [
+  { baht: 5, qty: 2 },
+  { baht: 10, qty: 1 },
+  { baht: 2, qty: 5 },
+  { baht: 1, qty: 10 },
+];
+
+function loadCombos(): QuickCombo[] {
+  try {
+    const raw = localStorage.getItem(COMBO_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((c): c is QuickCombo =>
+      c && typeof c.id === "string" && typeof c.name === "string" && c.counts && typeof c.counts === "object");
+  } catch {
+    return [];
+  }
+}
+function saveCombos(list: QuickCombo[]) {
+  try { localStorage.setItem(COMBO_KEY, JSON.stringify(list)); } catch { /* ignore */ }
+}
+
+function seedCombosIfEmpty(existing: QuickCombo[], sizes: BarSize[]): QuickCombo[] {
+  if (existing.length > 0 || sizes.length === 0) return existing;
+  const seeds: QuickCombo[] = [];
+  DEFAULT_COMBO_SEEDS.forEach(seed => {
+    const match = sizes.find(s => Math.abs(s.weight_baht - seed.baht) < 0.01);
+    if (match) {
+      seeds.push({
+        id: `seed-${seed.baht}x${seed.qty}`,
+        name: `${seed.baht} บาท × ${seed.qty}`,
+        counts: { [match.id]: seed.qty },
+      });
+    }
+  });
+  return seeds;
+}
+
+function comboWeight(combo: QuickCombo, sizes: BarSize[]): number {
+  let g = 0;
+  sizes.forEach(s => {
+    const q = combo.counts[s.id] || 0;
+    g += q * s.weight_gram;
+  });
+  return g;
+}
+
 export default function WholesalerPickupPage() {
   const theme = useTheme();
   const G = makeG(theme);
   const navigate = useNavigate();
   const { snackbar, notify, handleClose } = useNotify();
+  const isMobile = useMediaQuery(theme.breakpoints.down("md")); // md breakpoint: < 720px treated as mobile layout at <900
 
   const [form, setForm, clearForm] = usePersistedForm("wholesaler-pickup", INITIAL);
   const [wholesalers, setWholesalers] = useState<Wholesaler[]>([]);
@@ -61,6 +125,7 @@ export default function WholesalerPickupPage() {
   const [manageOpen, setManageOpen] = useState(false);
   const [deletingId, setDeletingId] = useState<number | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
+
   // 🪙 แท่งจากตู้ที่เอาไปแลก → ตัดสต๊อกตามขนาด
   const [bars, setBars] = useState<BarSelection>(emptySelection());
   const { sizes, stock, hasOpening } = useBarSizes();
@@ -68,12 +133,14 @@ export default function WholesalerPickupPage() {
   // 🔁 แท่ง 96.5% ที่ร้านส่งให้กลับมา → เข้าตู้
   const [recvBars, setRecvBars] = useState<BarSelection>(emptySelection());
   const recvTotals = selectionTotals(recvBars, sizes);
+
   // 🟡 ทอง 99.99% ในมือ (จากหน้าพอร์ต)
   const [hand9999, setHand9999] = useState<number | null>(null);
   useEffect(() => {
     fetch(`${API_BASE}/web-port/summary`).then(r => r.ok ? r.json() : null)
       .then(j => setHand9999(j?.hand_9999?.balance_gram ?? null)).catch(() => setHand9999(null));
   }, []);
+
   // 🏦 ทองฝากคงเหลือที่ร้านส่งแต่ละร้าน (กรัม 96.5%)
   const [deposits, setDeposits] = useState<Record<number, number>>({});
   useEffect(() => {
@@ -82,6 +149,7 @@ export default function WholesalerPickupPage() {
         setDeposits(Object.fromEntries(rows.map(r => [r.wholesaler_id, r.balance_965_gram]))))
       .catch(() => setDeposits({}));
   }, []);
+
   // ⏳ ทองฝากค้างนาน (aging)
   const [aging, setAging] = useState<DepositAging[]>([]);
   const fetchAging = useCallback(() => {
@@ -90,10 +158,54 @@ export default function WholesalerPickupPage() {
       .catch(() => setAging([]));
   }, []);
   useEffect(() => { fetchAging(); }, [fetchAging]);
+
   const fineGram = parseFloat(form.fine_gram) || 0;
   const ornGram = parseFloat(form.weight_gram) || 0;
   const given965 = barTotals.gram + fineGram * FINE_TO_965;
   const received965 = ornGram + recvTotals.gram;
+
+  // ───── Quick combos state ─────
+  const [combos, setCombos] = useState<QuickCombo[]>(() => loadCombos());
+  useEffect(() => {
+    if (sizes.length > 0 && combos.length === 0) {
+      const seeded = seedCombosIfEmpty([], sizes);
+      if (seeded.length > 0) {
+        setCombos(seeded);
+        saveCombos(seeded);
+      }
+    }
+  }, [sizes]); // eslint-disable-line
+
+  const applyCombo = (c: QuickCombo) => {
+    setBars({ counts: { ...c.counts }, others: [] });
+    notify(`ใช้ combo: ${c.name}`, "success");
+  };
+  const saveCurrentAsCombo = () => {
+    const lines = toApiLines(bars);
+    if (lines.length === 0) { notify("ยังไม่มีแท่งในฟอร์ม ไม่สามารถบันทึก combo ได้", "error"); return; }
+    const nameParts: string[] = [];
+    Object.entries(bars.counts).forEach(([id, q]) => {
+      if (q > 0) {
+        const s = sizes.find(x => x.id === Number(id));
+        if (s) nameParts.push(`${s.label} × ${q}`);
+      }
+    });
+    const name = nameParts.join(" + ") || "Combo";
+    const newCombo: QuickCombo = {
+      id: `c-${Date.now()}`,
+      name,
+      counts: Object.fromEntries(Object.entries(bars.counts).filter(([, q]) => q > 0)),
+    };
+    const next = [newCombo, ...combos].slice(0, 20); // เก็บไว้ 20 รายการ
+    setCombos(next);
+    saveCombos(next);
+    notify("บันทึก combo เรียบร้อย", "success");
+  };
+  const removeCombo = (id: string) => {
+    const next = combos.filter(c => c.id !== id);
+    setCombos(next);
+    saveCombos(next);
+  };
 
   const fetchWholesalers = useCallback(async () => {
     try {
@@ -192,13 +304,11 @@ export default function WholesalerPickupPage() {
       const res = await fetch(`${API_BASE}/wholesalers/delete/${id}`, { method: "DELETE" });
       if (!res.ok) throw new Error();
       const result = await res.json();
-      // ถ้าร้านมีประวัติ backend จะปิดการใช้งานแทนลบ
       if (result.status === "deactivated") {
         notify("ร้านนี้มีประวัติการหยิบทอง — ปิดการใช้งานแทน", "success");
       } else {
         notify("ลบร้านเรียบร้อย", "success");
       }
-      // ถ้าร้านที่ลบกำลังถูกเลือกอยู่ → เคลียร์
       if (form.wholesaler_id === id) {
         setForm(prev => ({ ...prev, wholesaler_id: null }));
       }
@@ -250,262 +360,588 @@ export default function WholesalerPickupPage() {
     letterSpacing: '.1em', mb: 1, fontFamily: MONO,
   };
 
-  return (
-    <Box sx={{ bgcolor: G.bg, minHeight: '100vh', p: { xs: 1.5, sm: 3, md: 4 } }}>
-      <Paper elevation={0} sx={{
-        p: { xs: 2.5, sm: 3.5 }, borderRadius: 3, maxWidth: 720, mx: 'auto',
-        bgcolor: G.paper, border: `1px solid ${G.border}`,
-        boxShadow: '0 1px 0 rgba(27,23,19,.04),0 8px 24px -14px rgba(27,23,19,.14)',
+  // ───── numbered section title component ─────
+  const SectionTitle = ({ num, title, hint }: { num: number; title: string; hint?: string }) => (
+    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25, mt: 0.5 }}>
+      <Box sx={{
+        display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+        width: 24, height: 24, borderRadius: '7px',
+        bgcolor: G.accent, color: G.paper,
+        fontFamily: MONO, fontSize: 12, fontWeight: 700,
+      }}>{num}</Box>
+      <Typography sx={{ fontSize: 14, fontWeight: 700, color: G.accent, letterSpacing: '.03em' }}>
+        {title}
+      </Typography>
+      {hint && (
+        <Typography sx={{ fontSize: 11.5, color: G.textFaint, flexShrink: 1, minWidth: 0 }} noWrap>
+          · {hint}
+        </Typography>
+      )}
+      <Box sx={{ flex: 1, height: '1px', bgcolor: G.border }} />
+    </Box>
+  );
+
+  // ───── accordion open/closed state ─────
+  const hasReceiveContent = ornGram > 0 || parseFloat(form.weight_baht) > 0 || toApiLines(recvBars).length > 0;
+  const [accExpanded, setAccExpanded] = useState<boolean>(hasReceiveContent);
+  useEffect(() => { if (hasReceiveContent) setAccExpanded(true); }, [hasReceiveContent]);
+  const recvCount = toApiLines(recvBars).length + (parseFloat(form.weight_baht) > 0 ? 1 : 0);
+  const recvSummaryText = (() => {
+    const parts: string[] = [];
+    const wb = parseFloat(form.weight_baht) || 0;
+    if (wb > 0) parts.push(`ทองรูปพรรณ ${wb.toFixed(2)} บาท`);
+    const bn = recvTotals.pieces;
+    if (bn > 0) parts.push(`แท่งคืน ${bn} แท่ง`);
+    return parts.length ? parts.join(" · ") : "เว้นว่างได้ — ถ้าแค่ไปฝาก";
+  })();
+
+  // ───── sticky summary ─────
+  const diff965 = given965 - received965;
+  const diffBaht = diff965 / 15.244;
+  const diffColor = Math.abs(diff965) < 0.5
+    ? G.textMuted
+    : diff965 > 0 ? G.warning : G.success;
+  const diffLabel = Math.abs(diff965) < 0.5
+    ? "เสมอกัน"
+    : diff965 > 0 ? "ร้านติดทองเรา" : "เราได้เกินที่ฝาก";
+
+  // ───── aging tally ─────
+  const tally = useMemo(() => {
+    const t: Record<AgingBucket, number> = { fresh: 0, watch: 0, overdue: 0 };
+    aging.forEach(a => { t[a.bucket] = (t[a.bucket] || 0) + 1; });
+    return t;
+  }, [aging]);
+
+  const bucketColor: Record<AgingBucket, string> = {
+    fresh: G.success, watch: G.warning, overdue: G.danger,
+  };
+  const bucketBg: Record<AgingBucket, string> = {
+    fresh: G.successBg, watch: G.warningBg, overdue: G.dangerBg,
+  };
+  const bucketLabel: Record<AgingBucket, string> = {
+    fresh: "ใหม่", watch: "เฝ้าระวัง", overdue: "ค้างนาน",
+  };
+
+  // ───── Aging card (shared between desktop sidebar + mobile card) ─────
+  const AgingCard = (
+    <Paper elevation={0} sx={{
+      p: { xs: 2.5, sm: 3 }, borderRadius: 3,
+      bgcolor: G.paper, border: `1px solid ${G.border}`,
+      boxShadow: '0 1px 0 rgba(27,23,19,.04),0 8px 24px -14px rgba(27,23,19,.14)',
+      position: { md: 'sticky' as const }, top: { md: 16 },
+    }}>
+      <Typography sx={{
+        fontSize: 15, fontWeight: 600, color: G.text, mb: 1.5,
+        display: 'flex', alignItems: 'center', gap: 1,
+        '&::before': { content: '""', width: 4, height: 18, bgcolor: G.accent, borderRadius: 1, display: 'inline-block' },
       }}>
-        {/* Header */}
-        <Box sx={{ mb: 3, pb: 2.5, borderBottom: `1px solid ${G.border}` }}>
-          <Typography sx={{
-            fontSize: 18, fontWeight: 600, color: G.text, letterSpacing: '-.01em',
-            display: 'flex', alignItems: 'center', gap: 1,
-            '&::before': { content: '""', width: 4, height: 20, bgcolor: G.accent, borderRadius: 1, display: 'inline-block' },
-          }}>
-            หยิบทองจากร้านส่ง
-          </Typography>
-          <Typography sx={{ color: G.textMuted, fontSize: 12.5, mt: 0.5, fontFamily: MONO }}>
-            {new Date().toLocaleString("th-TH", { dateStyle: 'full', timeStyle: 'short' })}
-          </Typography>
-          <Typography sx={{ color: G.textMuted, fontSize: 12, mt: 0.5 }}>
-            ฝากทองแท่ง 96.5% / 99.99% ไว้ที่ร้านส่ง แล้วหยิบรูปพรรณหรือแท่ง 96.5% กลับตามเนื้อทอง (ฝากกับหยิบแยกรายการได้)
-          </Typography>
-        </Box>
+        ทองฝากค้างนาน
+      </Typography>
 
-        <Grid container spacing={2.5}>
-          {/* ร้านส่ง + วันที่ */}
-          <Grid item xs={12} sm={8}>
-            <Typography sx={labelSx}>ร้านส่ง</Typography>
-            <Box sx={{ display: 'flex', gap: 1 }}>
-              <Autocomplete
-                fullWidth
-                options={wholesalers}
-                getOptionLabel={(o) => o.name}
-                value={selectedWs}
-                onChange={(_, v) => setForm(prev => ({ ...prev, wholesaler_id: v ? v.id : null }))}
-                renderInput={(params) => <TextField {...params} placeholder="ค้นหาหรือเลือกร้าน" sx={inputSx} />}
-                isOptionEqualToValue={(o, v) => o.id === v.id}
-              />
-              <Tooltip title="เพิ่มร้านใหม่" arrow>
-                <Button onClick={() => setAddOpen(true)} variant="outlined"
-                  sx={{ borderRadius: '10px', borderColor: G.border, color: G.textSub, minWidth: 44, px: 1.5,
-                    '&:hover': { borderColor: G.accent, color: G.accent } }}>
-                  <AddIcon sx={{ fontSize: 18 }} />
-                </Button>
-              </Tooltip>
-              <Tooltip title="จัดการร้านส่ง" arrow>
-                <Button onClick={() => setManageOpen(true)} variant="outlined"
-                  sx={{ borderRadius: '10px', borderColor: G.border, color: G.textSub, minWidth: 44, px: 1.5,
-                    '&:hover': { borderColor: G.accent, color: G.accent } }}>
-                  <SettingsOutlinedIcon sx={{ fontSize: 18 }} />
-                </Button>
-              </Tooltip>
-            </Box>
-          </Grid>
-          <Grid item xs={12} sm={4}>
-            <Typography sx={labelSx}>วันที่</Typography>
-            <LocalizationProvider dateAdapter={AdapterDayjs} adapterLocale="th">
-              <DatePicker
-                value={form.pickup_date && dayjs(form.pickup_date).isValid() ? dayjs(form.pickup_date) : null}
-                onChange={(v) => {
-                  setForm(prev => ({ ...prev, pickup_date: v?.isValid() ? v.format('YYYY-MM-DD') : "" }));
-                  setDateEdited(!!v?.isValid());
-                }}
-                slotProps={{ textField: { fullWidth: true, placeholder: 'วันนี้', sx: inputSx } }}
-              />
-            </LocalizationProvider>
-          </Grid>
+      {/* Tally pills */}
+      {aging.length > 0 && (
+        <Stack direction="row" spacing={0.75} sx={{ mb: 1.5, flexWrap: 'wrap', gap: 0.75 }}>
+          {(['overdue', 'watch', 'fresh'] as AgingBucket[]).map(b => (
+            tally[b] > 0 && (
+              <Box key={b} sx={{
+                display: 'inline-flex', alignItems: 'center', gap: 0.5,
+                px: 1, py: 0.25, borderRadius: '6px',
+                fontSize: 11, fontWeight: 700,
+                color: bucketColor[b], bgcolor: bucketBg[b],
+              }}>
+                <Box component="span" sx={{ width: 6, height: 6, borderRadius: '50%', bgcolor: bucketColor[b] }} />
+                {bucketLabel[b]} {tally[b]}
+              </Box>
+            )
+          ))}
+        </Stack>
+      )}
 
-          {/* ── จ่ายไป ── */}
-          <Grid item xs={12}>
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, mt: 0.5 }}>
-              <Typography sx={{ ...labelSx, mb: 0, flexShrink: 0 }}>ฝาก / จ่ายไป</Typography>
-              <Typography sx={{ fontSize: 11.5, color: G.textFaint, flexShrink: 0 }}>เว้นว่างได้ ถ้าแค่มาหยิบของที่ฝากไว้</Typography>
-              <Box sx={{ flex: 1, height: '1px', bgcolor: G.border }} />
-            </Box>
-          </Grid>
-          <Grid item xs={12}>
-            <Typography sx={{ ...labelSx }}>ทองแท่ง 99.99% (แท่งละ 1 กิโล)</Typography>
-            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} alignItems={{ sm: 'center' }}>
-              <Stack direction="row" spacing={1}>
-                {[0, 1, 2, 3].map(n => (
-                  <Button key={n} variant="outlined" onClick={() => setForm(prev => ({ ...prev, fine_gram: n ? String(n * FINE_BAR_GRAM) : "" }))}
-                    sx={{ borderRadius: '10px', minWidth: 64, minHeight: 44, fontWeight: 600,
-                      borderColor: fineGram === n * FINE_BAR_GRAM ? G.accent : G.border,
-                      color: fineGram === n * FINE_BAR_GRAM ? G.accent : G.textSub,
-                      bgcolor: fineGram === n * FINE_BAR_GRAM ? alpha(G.accent, 0.08) : 'transparent' }}>
-                    {n === 0 ? 'ไม่ใช้' : `${n} กิโล`}
-                  </Button>
-                ))}
-              </Stack>
-              <TextField label="หรือกรอกกรัม" name="fine_gram" value={form.fine_gram} onChange={handleField}
-                type="number" inputProps={{ step: "0.01", min: 0 }} sx={{ ...inputSx, width: { xs: '100%', sm: 180 } }} />
-            </Stack>
-            <Typography sx={{ fontSize: 12, color: hand9999 != null && fineGram > hand9999 ? G.danger : G.textMuted, mt: 0.75 }}>
-              99.99% ในมือ: {hand9999 == null ? '-' : `${hand9999.toLocaleString()} ก. (${(hand9999 / FINE_BAR_GRAM).toLocaleString()} แท่ง)`}
-              {fineGram > 0 && ` · เทียบ 96.5% = ${(fineGram * FINE_TO_965).toFixed(2)} ก.`}
-            </Typography>
-          </Grid>
-          <Grid item xs={12}>
-            <Typography sx={{ ...labelSx }}>แท่ง 96.5% จากตู้ (ตัดสต๊อก)</Typography>
-            {!hasOpening && (
-              <Alert severity="info" sx={{ mb: 1.5 }}>ยังไม่ได้นับสต๊อกยกมา — ระบบยังไม่บล็อกถ้าเลือกเกินสต๊อก</Alert>
-            )}
-            <BarLinesEditor sizes={sizes} value={bars} onChange={setBars}
-              allowOther={false} stock={stock} warnOverStock={hasOpening} />
-          </Grid>
-
-          {/* ── ได้กลับ ── */}
-          <Grid item xs={12}>
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, mt: 1 }}>
-              <Typography sx={{ ...labelSx, mb: 0, flexShrink: 0 }}>หยิบได้กลับ</Typography>
-              <Typography sx={{ fontSize: 11.5, color: G.textFaint, flexShrink: 0 }}>เว้นว่างได้ ถ้าแค่ไปฝาก</Typography>
-              <Box sx={{ flex: 1, height: '1px', bgcolor: G.border }} />
-            </Box>
-          </Grid>
-          <Grid item xs={12} sm={6}>
-            <TextField fullWidth label="ทองรูปพรรณที่ได้ (บาท)" name="weight_baht"
-              value={form.weight_baht} onChange={handleWeightChange}
-              type="number" inputProps={{ step: "0.01", min: 0 }} sx={inputSx} />
-          </Grid>
-          <Grid item xs={12} sm={6}>
-            <TextField fullWidth label="เทียบกรัม — คำนวณอัตโนมัติ" value={form.weight_gram}
-              disabled sx={inputSx}
-              InputProps={{ sx: { fontFamily: MONO, bgcolor: alpha(G.accent, 0.04) } }} />
-          </Grid>
-          <Grid item xs={12}>
-            <Typography sx={{ ...labelSx }}>แท่ง 96.5% ที่ได้กลับ (เข้าตู้)</Typography>
-            <BarLinesEditor sizes={sizes} value={recvBars} onChange={setRecvBars} allowOther={false} />
-          </Grid>
-
-          {/* ── เทียบเนื้อทอง ── */}
-          {(given965 > 0 || received965 > 0 || (form.wholesaler_id != null && deposits[form.wholesaler_id])) && (
-            <Grid item xs={12}>
-              <Box sx={{ p: 2, borderRadius: '12px', bgcolor: G.brassLight, border: `1px solid ${G.brassBorder}` }}>
-                <Typography sx={{ ...labelSx, mb: 1 }}>ทองฝากที่ร้านส่ง (เทียบกรัม 96.5%)</Typography>
-                {(() => {
-                  const before = form.wholesaler_id != null ? (deposits[form.wholesaler_id] || 0) : 0;
-                  const after = before + given965 - received965;
-                  return (
-                    <Grid container spacing={1}>
-                      {[
-                        { l: 'ฝากค้างอยู่เดิม', v: before, c: G.textSub },
-                        { l: '+ ฝาก/จ่ายไป', v: given965, c: G.text },
-                        { l: '− หยิบกลับ', v: received965, c: G.text },
-                        { l: 'คงเหลือหลังบันทึก', v: after,
-                          c: Math.abs(after) < 0.5 ? G.success : after < 0 ? G.danger : G.accent },
-                      ].map(x => (
-                        <Grid item xs={6} sm={3} key={x.l}>
-                          <Typography sx={{ fontSize: 12, color: G.textMuted }}>{x.l}</Typography>
-                          <Typography sx={{ fontFamily: MONO, fontWeight: 700, fontSize: 17, color: x.c }}>
-                            {x.v.toFixed(2)}
-                          </Typography>
-                        </Grid>
-                      ))}
-                    </Grid>
-                  );
-                })()}
-                <Typography sx={{ fontSize: 12, color: G.textMuted, mt: 1 }}>
-                  คงเหลือ = ทองที่ร้านส่งยังติดเราอยู่ หยิบรอบหน้าได้ · ติดลบ = หยิบเกินที่ฝาก
+      {aging.length === 0 ? (
+        <Typography sx={{ fontSize: 13, color: G.textMuted, fontStyle: 'italic' }}>
+          ไม่มีทองฝากค้าง
+        </Typography>
+      ) : (
+        <Stack spacing={1}>
+          {aging.map(row => (
+            <Box
+              key={row.wholesaler_id}
+              onClick={() => setForm(prev => ({ ...prev, wholesaler_id: row.wholesaler_id }))}
+              sx={{
+                p: 1.5, borderRadius: '10px',
+                border: `1px solid ${G.border}`,
+                borderLeft: `3px solid ${bucketColor[row.bucket]}`,
+                bgcolor: form.wholesaler_id === row.wholesaler_id ? alpha(G.accent, 0.08) : 'transparent',
+                cursor: 'pointer',
+                transition: 'all .15s ease',
+                '&:hover': {
+                  bgcolor: alpha(G.accent, 0.05),
+                  borderColor: G.borderStrong,
+                  transform: 'translateX(2px)',
+                },
+              }}
+            >
+              <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 0.5 }}>
+                <Typography sx={{ fontSize: 13.5, fontWeight: 600, color: G.text }} noWrap>
+                  {row.wholesaler_name}
+                </Typography>
+                <Typography sx={{
+                  fontFamily: MONO, fontSize: 12, fontWeight: 700,
+                  color: bucketColor[row.bucket], flexShrink: 0, ml: 1,
+                }}>
+                  {row.days_outstanding} วัน
                 </Typography>
               </Box>
+              <Box sx={{ display: 'flex', justifyContent: 'space-between', fontSize: 11.5, color: G.textMuted }}>
+                <Typography component="span" sx={{ fontSize: 11.5, color: G.textMuted }}>
+                  <Box component="span" sx={{ fontFamily: MONO, color: G.text, fontWeight: 600 }}>
+                    {row.balance_965_gram.toFixed(3)}
+                  </Box> ก.
+                </Typography>
+                <Typography component="span" sx={{ fontSize: 11.5, color: G.textMuted }}>
+                  {dayjs(row.oldest_unmatched_date).locale('th').format('D MMM BB')}
+                </Typography>
+              </Box>
+            </Box>
+          ))}
+          <Box sx={{
+            mt: 1, pt: 1.5, borderTop: `1px dashed ${G.border}`,
+            fontSize: 11.5, color: G.textFaint, textAlign: 'center',
+          }}>
+            กดชื่อร้านเพื่อเลือกร้านในฟอร์มทันที
+          </Box>
+        </Stack>
+      )}
+    </Paper>
+  );
+
+  return (
+    <Box sx={{
+      bgcolor: G.bg, minHeight: '100vh',
+      p: { xs: 1.5, sm: 3, md: 4 },
+      pb: { xs: `${STICKY_PAD_MOBILE}px`, md: `${STICKY_PAD_DESKTOP}px` },
+    }}>
+      <Grid container spacing={2.5} sx={{ maxWidth: 1240, mx: 'auto' }}>
+        {/* ───── MAIN FORM ───── */}
+        <Grid item xs={12} md={8}>
+          <Paper elevation={0} sx={{
+            p: { xs: 2.5, sm: 3.5 }, borderRadius: 3,
+            bgcolor: G.paper, border: `1px solid ${G.border}`,
+            boxShadow: '0 1px 0 rgba(27,23,19,.04),0 8px 24px -14px rgba(27,23,19,.14)',
+          }}>
+            {/* Header */}
+            <Box sx={{ mb: 3, pb: 2.5, borderBottom: `1px solid ${G.border}` }}>
+              <Typography sx={{
+                fontSize: 18, fontWeight: 600, color: G.text, letterSpacing: '-.01em',
+                display: 'flex', alignItems: 'center', gap: 1,
+                '&::before': { content: '""', width: 4, height: 20, bgcolor: G.accent, borderRadius: 1, display: 'inline-block' },
+              }}>
+                หยิบทองจากร้านส่ง
+              </Typography>
+              <Typography sx={{ color: G.textMuted, fontSize: 12.5, mt: 0.5, fontFamily: MONO }}>
+                {new Date().toLocaleString("th-TH", { dateStyle: 'full', timeStyle: 'short' })}
+              </Typography>
+              <Typography sx={{ color: G.textMuted, fontSize: 12, mt: 0.5 }}>
+                ฝากทองแท่ง 96.5% / 99.99% ไว้ที่ร้านส่ง แล้วหยิบรูปพรรณหรือแท่ง 96.5% กลับตามเนื้อทอง (ฝากกับหยิบแยกรายการได้)
+              </Typography>
+            </Box>
+
+            <Grid container spacing={2.5}>
+              {/* ร้านส่ง + วันที่ */}
+              <Grid item xs={12} sm={8}>
+                <Typography sx={labelSx}>ร้านส่ง</Typography>
+                <Box sx={{ display: 'flex', gap: 1 }}>
+                  <Autocomplete
+                    fullWidth
+                    options={wholesalers}
+                    getOptionLabel={(o) => o.name}
+                    value={selectedWs}
+                    onChange={(_, v) => setForm(prev => ({ ...prev, wholesaler_id: v ? v.id : null }))}
+                    renderInput={(params) => <TextField {...params} placeholder="ค้นหาหรือเลือกร้าน" sx={inputSx} />}
+                    isOptionEqualToValue={(o, v) => o.id === v.id}
+                  />
+                  <Tooltip title="เพิ่มร้านใหม่" arrow>
+                    <Button onClick={() => setAddOpen(true)} variant="outlined"
+                      sx={{ borderRadius: '10px', borderColor: G.border, color: G.textSub, minWidth: 44, px: 1.5,
+                        '&:hover': { borderColor: G.accent, color: G.accent } }}>
+                      <AddIcon sx={{ fontSize: 18 }} />
+                    </Button>
+                  </Tooltip>
+                  <Tooltip title="จัดการร้านส่ง" arrow>
+                    <Button onClick={() => setManageOpen(true)} variant="outlined"
+                      sx={{ borderRadius: '10px', borderColor: G.border, color: G.textSub, minWidth: 44, px: 1.5,
+                        '&:hover': { borderColor: G.accent, color: G.accent } }}>
+                      <SettingsOutlinedIcon sx={{ fontSize: 18 }} />
+                    </Button>
+                  </Tooltip>
+                </Box>
+              </Grid>
+              <Grid item xs={12} sm={4}>
+                <Typography sx={labelSx}>วันที่</Typography>
+                <LocalizationProvider dateAdapter={AdapterDayjs} adapterLocale="th">
+                  <DatePicker
+                    value={form.pickup_date && dayjs(form.pickup_date).isValid() ? dayjs(form.pickup_date) : null}
+                    onChange={(v) => {
+                      setForm(prev => ({ ...prev, pickup_date: v?.isValid() ? v.format('YYYY-MM-DD') : "" }));
+                      setDateEdited(!!v?.isValid());
+                    }}
+                    slotProps={{ textField: { fullWidth: true, placeholder: 'วันนี้', sx: inputSx } }}
+                  />
+                </LocalizationProvider>
+              </Grid>
+
+              {/* ───── SECTION 1: ฝาก / จ่ายไป ───── */}
+              <Grid item xs={12}>
+                <SectionTitle num={1} title="ฝาก / จ่ายไป" hint="เว้นว่างได้ ถ้าแค่มาหยิบของที่ฝากไว้" />
+              </Grid>
+
+              {/* Quick combos */}
+              <Grid item xs={12}>
+                <Typography sx={{ ...labelSx, mb: 1 }}>⚡ Combo ที่ใช้บ่อย</Typography>
+                <Stack direction="row" spacing={1} sx={{
+                  flexWrap: 'wrap', gap: 1,
+                  maxHeight: combos.length > 8 ? 140 : 'auto',
+                  overflowY: combos.length > 8 ? 'auto' : 'visible',
+                }}>
+                  {combos.slice(0, 20).map(c => {
+                    const w = comboWeight(c, sizes);
+                    return (
+                      <Box key={c.id} sx={{
+                        display: 'inline-flex', alignItems: 'center', gap: 0.5,
+                        bgcolor: G.bg2, border: `1px solid ${G.border}`,
+                        borderRadius: '10px', pl: 1.25, pr: 0.5, py: 0.5,
+                        transition: 'all .15s ease',
+                        '&:hover': { borderColor: G.accent, bgcolor: alpha(G.accent, 0.06) },
+                      }}>
+                        <Box
+                          component="button"
+                          type="button"
+                          onClick={() => applyCombo(c)}
+                          sx={{
+                            all: 'unset', cursor: 'pointer',
+                            display: 'inline-flex', alignItems: 'center', gap: 0.75,
+                            fontSize: 12.5, color: G.text, fontWeight: 500,
+                          }}
+                        >
+                          <span>{c.name}</span>
+                          {w > 0 && (
+                            <Box component="span" sx={{
+                              fontFamily: MONO, color: G.textMuted, fontSize: 11,
+                            }}>{w.toFixed(2)} ก.</Box>
+                          )}
+                        </Box>
+                        <Tooltip title="ลบ combo นี้" arrow>
+                          <IconButton
+                            size="small"
+                            onClick={() => removeCombo(c.id)}
+                            sx={{ p: 0.25, color: G.textFaint, '&:hover': { color: G.danger } }}
+                          >
+                            <CloseIcon sx={{ fontSize: 12 }} />
+                          </IconButton>
+                        </Tooltip>
+                      </Box>
+                    );
+                  })}
+                  <Button
+                    onClick={saveCurrentAsCombo}
+                    startIcon={<BookmarkAddOutlinedIcon sx={{ fontSize: 14 }} />}
+                    sx={{
+                      borderRadius: '10px',
+                      border: `1px dashed ${G.border}`,
+                      color: G.textFaint, fontSize: 12, textTransform: 'none',
+                      px: 1.5, py: 0.5,
+                      '&:hover': { borderColor: G.accent, color: G.accent, bgcolor: alpha(G.accent, 0.04) },
+                    }}
+                  >
+                    บันทึก combo ใหม่
+                  </Button>
+                </Stack>
+              </Grid>
+
+              <Grid item xs={12}>
+                <Typography sx={{ ...labelSx }}>ทองแท่ง 99.99% (แท่งละ 1 กิโล)</Typography>
+                <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} alignItems={{ sm: 'center' }}>
+                  <Stack direction="row" spacing={1}>
+                    {[0, 1, 2, 3].map(n => (
+                      <Button key={n} variant="outlined" onClick={() => setForm(prev => ({ ...prev, fine_gram: n ? String(n * FINE_BAR_GRAM) : "" }))}
+                        sx={{ borderRadius: '10px', minWidth: 64, minHeight: 44, fontWeight: 600,
+                          borderColor: fineGram === n * FINE_BAR_GRAM ? G.accent : G.border,
+                          color: fineGram === n * FINE_BAR_GRAM ? G.accent : G.textSub,
+                          bgcolor: fineGram === n * FINE_BAR_GRAM ? alpha(G.accent, 0.08) : 'transparent' }}>
+                        {n === 0 ? 'ไม่ใช้' : `${n} กิโล`}
+                      </Button>
+                    ))}
+                  </Stack>
+                  <TextField label="หรือกรอกกรัม" name="fine_gram" value={form.fine_gram} onChange={handleField}
+                    type="number" inputProps={{ step: "0.01", min: 0 }} sx={{ ...inputSx, width: { xs: '100%', sm: 180 } }} />
+                </Stack>
+                <Typography sx={{ fontSize: 12, color: hand9999 != null && fineGram > hand9999 ? G.danger : G.textMuted, mt: 0.75 }}>
+                  99.99% ในมือ: {hand9999 == null ? '-' : `${hand9999.toLocaleString()} ก. (${(hand9999 / FINE_BAR_GRAM).toLocaleString()} แท่ง)`}
+                  {fineGram > 0 && ` · เทียบ 96.5% = ${(fineGram * FINE_TO_965).toFixed(2)} ก.`}
+                </Typography>
+              </Grid>
+
+              <Grid item xs={12}>
+                <Typography sx={{ ...labelSx }}>แท่ง 96.5% จากตู้ (ตัดสต๊อก)</Typography>
+                {!hasOpening && (
+                  <Alert severity="info" sx={{ mb: 1.5 }}>ยังไม่ได้นับสต๊อกยกมา — ระบบยังไม่บล็อกถ้าเลือกเกินสต๊อก</Alert>
+                )}
+                <BarLinesEditor sizes={sizes} value={bars} onChange={setBars}
+                  allowOther={false} stock={stock} warnOverStock={hasOpening} />
+              </Grid>
+
+              {/* ───── SECTION 2: ACCORDION — หยิบได้กลับ ───── */}
+              <Grid item xs={12}>
+                <Accordion
+                  disableGutters
+                  expanded={accExpanded}
+                  onChange={(_, exp) => setAccExpanded(exp)}
+                  elevation={0}
+                  sx={{
+                    mt: 1,
+                    border: `1px solid ${accExpanded ? G.borderStrong : G.border}`,
+                    borderRadius: '14px !important',
+                    bgcolor: G.paper,
+                    overflow: 'hidden',
+                    '&::before': { display: 'none' },
+                    '& .MuiAccordionSummary-root': {
+                      px: 2.25, py: 0.5, minHeight: 56,
+                      '&:hover': { bgcolor: alpha(G.accent, 0.03) },
+                    },
+                    '& .MuiAccordionSummary-content': {
+                      display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+                      gap: 1, flexWrap: 'wrap',
+                    },
+                  }}
+                >
+                  <AccordionSummary expandIcon={<ExpandMoreIcon sx={{ color: accExpanded ? G.accent : G.textMuted }} />}>
+                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25, flex: 1, minWidth: 0 }}>
+                      <Box sx={{
+                        display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+                        width: 24, height: 24, borderRadius: '7px',
+                        bgcolor: G.accent, color: G.paper,
+                        fontFamily: MONO, fontSize: 12, fontWeight: 700,
+                      }}>2</Box>
+                      <Typography sx={{ fontSize: 14, fontWeight: 700, color: G.accent, letterSpacing: '.03em' }}>
+                        หยิบได้กลับ
+                      </Typography>
+                      <Typography sx={{ fontSize: 11.5, color: G.textFaint }} noWrap>
+                        · เว้นว่างได้ ถ้าแค่ไปฝาก
+                      </Typography>
+                    </Box>
+                    <Box sx={{
+                      display: 'inline-flex', alignItems: 'center',
+                      fontFamily: MONO, fontSize: 12, fontWeight: 600,
+                      color: recvCount > 0 ? G.accent : G.textMuted,
+                      bgcolor: recvCount > 0 ? alpha(G.accent, 0.1) : 'transparent',
+                      border: `1px solid ${recvCount > 0 ? alpha(G.accent, 0.3) : G.border}`,
+                      px: 1.25, py: 0.25, borderRadius: '999px',
+                      mr: 1,
+                    }}>
+                      {recvCount > 0 ? `${recvCount} รายการ` : "ว่าง"}
+                    </Box>
+                  </AccordionSummary>
+                  <AccordionDetails sx={{ px: 2.25, pt: 0, pb: 2.5 }}>
+                    {!accExpanded && (
+                      <Typography sx={{ fontSize: 12, color: G.textMuted, fontStyle: 'italic' }}>
+                        {recvSummaryText}
+                      </Typography>
+                    )}
+                    <Grid container spacing={2}>
+                      <Grid item xs={12} sm={6}>
+                        <TextField fullWidth label="ทองรูปพรรณที่ได้ (บาท)" name="weight_baht"
+                          value={form.weight_baht} onChange={handleWeightChange}
+                          type="number" inputProps={{ step: "0.01", min: 0 }} sx={inputSx} />
+                      </Grid>
+                      <Grid item xs={12} sm={6}>
+                        <TextField fullWidth label="เทียบกรัม — คำนวณอัตโนมัติ" value={form.weight_gram}
+                          disabled sx={inputSx}
+                          InputProps={{ sx: { fontFamily: MONO, bgcolor: alpha(G.accent, 0.04) } }} />
+                      </Grid>
+                      <Grid item xs={12}>
+                        <Typography sx={{ ...labelSx }}>แท่ง 96.5% ที่ได้กลับ (เข้าตู้)</Typography>
+                        <BarLinesEditor sizes={sizes} value={recvBars} onChange={setRecvBars} allowOther={false} />
+                      </Grid>
+                    </Grid>
+                  </AccordionDetails>
+                </Accordion>
+              </Grid>
+
+              {/* ── เทียบเนื้อทอง ── */}
+              {(given965 > 0 || received965 > 0 || (form.wholesaler_id != null && deposits[form.wholesaler_id])) && (
+                <Grid item xs={12}>
+                  <Box sx={{ p: 2, borderRadius: '12px', bgcolor: G.brassLight, border: `1px solid ${G.brassBorder}` }}>
+                    <Typography sx={{ ...labelSx, mb: 1 }}>ทองฝากที่ร้านส่ง (เทียบกรัม 96.5%)</Typography>
+                    {(() => {
+                      const before = form.wholesaler_id != null ? (deposits[form.wholesaler_id] || 0) : 0;
+                      const after = before + given965 - received965;
+                      return (
+                        <Grid container spacing={1}>
+                          {[
+                            { l: 'ฝากค้างอยู่เดิม', v: before, c: G.textSub },
+                            { l: '+ ฝาก/จ่ายไป', v: given965, c: G.text },
+                            { l: '− หยิบกลับ', v: received965, c: G.text },
+                            { l: 'คงเหลือหลังบันทึก', v: after,
+                              c: Math.abs(after) < 0.5 ? G.success : after < 0 ? G.danger : G.accent },
+                          ].map(x => (
+                            <Grid item xs={6} sm={3} key={x.l}>
+                              <Typography sx={{ fontSize: 12, color: G.textMuted }}>{x.l}</Typography>
+                              <Typography sx={{ fontFamily: MONO, fontWeight: 700, fontSize: 17, color: x.c }}>
+                                {x.v.toFixed(2)}
+                              </Typography>
+                            </Grid>
+                          ))}
+                        </Grid>
+                      );
+                    })()}
+                    <Typography sx={{ fontSize: 12, color: G.textMuted, mt: 1 }}>
+                      คงเหลือ = ทองที่ร้านส่งยังติดเราอยู่ หยิบรอบหน้าได้ · ติดลบ = หยิบเกินที่ฝาก
+                    </Typography>
+                  </Box>
+                </Grid>
+              )}
+
+              <Grid item xs={12} sm={6}>
+                <TextField fullWidth label="ค่ากำเหน็จ (บาท) — เว้นว่างได้ถ้ายังไม่จ่าย" name="making_fee"
+                  value={form.making_fee} onChange={handleField}
+                  type="number" inputProps={{ step: "1", min: 0 }} sx={inputSx} />
+              </Grid>
+
+              <Grid item xs={12}>
+                <TextField fullWidth multiline rows={2} label="หมายเหตุ" name="remark"
+                  value={form.remark} onChange={handleField} sx={inputSx} />
+              </Grid>
             </Grid>
-          )}
+          </Paper>
+        </Grid>
 
-          <Grid item xs={12} sm={6}>
-            <TextField fullWidth label="ค่ากำเหน็จ (บาท) — เว้นว่างได้ถ้ายังไม่จ่าย" name="making_fee"
-              value={form.making_fee} onChange={handleField}
-              type="number" inputProps={{ step: "1", min: 0 }} sx={inputSx} />
-          </Grid>
+        {/* ───── AGING SIDEBAR / CARD ───── */}
+        <Grid item xs={12} md={4}>
+          {AgingCard}
+        </Grid>
+      </Grid>
 
-          <Grid item xs={12}>
-            <TextField fullWidth multiline rows={2} label="หมายเหตุ" name="remark"
-              value={form.remark} onChange={handleField} sx={inputSx} />
-          </Grid>
-
-          <Grid item xs={12}>
-            <Stack direction={{ xs: "column", sm: "row" }} spacing={1.5} justifyContent="flex-end">
-              <Button variant="outlined" onClick={handleClear}
-                sx={{ borderRadius: '10px', borderColor: G.border, color: G.textSub, minHeight: 44,
+      {/* ───── STICKY SUMMARY BAR ───── */}
+      <Box sx={{
+        position: 'fixed', bottom: 0, right: 0,
+        left: { xs: 0, sm: `${DRAWER_WIDTH}px` },
+        zIndex: 30,
+        bgcolor: alpha(G.paper, 0.92),
+        backdropFilter: 'blur(16px)',
+        WebkitBackdropFilter: 'blur(16px)',
+        borderTop: `1px solid ${G.borderStrong}`,
+        boxShadow: '0 -8px 30px -4px rgba(0,0,0,.15)',
+        px: { xs: 1.5, sm: 3, md: 4 },
+        py: { xs: 1.25, md: 1.5 },
+      }}>
+        {isMobile ? (
+          // Mobile layout: 2x2 grid + stacked buttons
+          <Stack spacing={1}>
+            <Grid container spacing={1}>
+              <Grid item xs={6}>
+                <Typography sx={{ fontSize: 10, color: G.textFaint, letterSpacing: '.1em', textTransform: 'uppercase' }}>
+                  จ่ายไป
+                </Typography>
+                <Typography sx={{ fontFamily: MONO, fontSize: 15, fontWeight: 700, color: G.text }}>
+                  {given965.toFixed(2)}<Box component="span" sx={{ fontSize: 10, color: G.textMuted, ml: 0.5, fontWeight: 400 }}>ก.</Box>
+                </Typography>
+              </Grid>
+              <Grid item xs={6}>
+                <Typography sx={{ fontSize: 10, color: G.textFaint, letterSpacing: '.1em', textTransform: 'uppercase' }}>
+                  ได้กลับ
+                </Typography>
+                <Typography sx={{ fontFamily: MONO, fontSize: 15, fontWeight: 700, color: G.text }}>
+                  {received965.toFixed(2)}<Box component="span" sx={{ fontSize: 10, color: G.textMuted, ml: 0.5, fontWeight: 400 }}>ก.</Box>
+                </Typography>
+              </Grid>
+              <Grid item xs={12}>
+                <Typography sx={{ fontSize: 10, color: G.textFaint, letterSpacing: '.1em', textTransform: 'uppercase' }}>
+                  ส่วนต่าง · {diffLabel}
+                </Typography>
+                <Typography sx={{ fontFamily: MONO, fontSize: 15, fontWeight: 700, color: diffColor }}>
+                  {diff965 >= 0 ? '+' : ''}{diff965.toFixed(2)}
+                  <Box component="span" sx={{ fontSize: 10, color: G.textMuted, ml: 0.5, fontWeight: 400 }}>ก.</Box>
+                  <Box component="span" sx={{ fontFamily: 'inherit', fontSize: 11, color: G.textMuted, ml: 1 }}>
+                    ({diff965 >= 0 ? '+' : ''}{diffBaht.toFixed(2)} บาท)
+                  </Box>
+                </Typography>
+              </Grid>
+            </Grid>
+            <Stack direction="row" spacing={1}>
+              <Button fullWidth variant="outlined" onClick={handleClear}
+                sx={{ borderRadius: '10px', borderColor: G.border, color: G.textSub, minHeight: 40,
                   '&:hover': { borderColor: G.danger, color: G.danger } }}>
-                เคลียร์ฟอร์ม
+                เคลียร์
               </Button>
-              <Button variant="contained" onClick={handleSave} disabled={saving}
-                sx={{ borderRadius: '10px', bgcolor: G.accent, minHeight: 44, fontWeight: 600,
+              <Button fullWidth variant="contained" onClick={handleSave} disabled={saving}
+                sx={{ borderRadius: '10px', bgcolor: G.accent, color: G.paper, minHeight: 40, fontWeight: 600,
                   '&:hover': { bgcolor: alpha(G.accent, 0.85) } }}>
                 {saving ? "กำลังบันทึก..." : "บันทึก"}
               </Button>
             </Stack>
-          </Grid>
-        </Grid>
-      </Paper>
-
-      {/* ⏳ ทองฝากค้างนาน */}
-      <Paper elevation={0} sx={{
-        p: { xs: 2.5, sm: 3 }, borderRadius: 3, maxWidth: 720, mx: 'auto', mt: 2.5,
-        bgcolor: G.paper, border: `1px solid ${G.border}`,
-        boxShadow: '0 1px 0 rgba(27,23,19,.04),0 8px 24px -14px rgba(27,23,19,.14)',
-      }}>
-        <Typography sx={{
-          fontSize: 15, fontWeight: 600, color: G.text, mb: 1.5,
-          display: 'flex', alignItems: 'center', gap: 1,
-          '&::before': { content: '""', width: 4, height: 18, bgcolor: G.accent, borderRadius: 1, display: 'inline-block' },
-        }}>
-          ทองฝากค้างนาน
-        </Typography>
-        {aging.length === 0 ? (
-          <Typography sx={{ fontSize: 13, color: G.textMuted, fontStyle: 'italic' }}>
-            ไม่มีทองฝากค้าง
-          </Typography>
-        ) : (
-          <Stack spacing={1}>
-            {aging.map(row => {
-              const bucketColor: Record<AgingBucket, string> = {
-                fresh: G.success, watch: G.warning, overdue: G.danger,
-              };
-              const bucketBg: Record<AgingBucket, string> = {
-                fresh: G.successBg, watch: G.warningBg, overdue: G.dangerBg,
-              };
-              const bucketLabel: Record<AgingBucket, string> = {
-                fresh: "ใหม่", watch: "เฝ้าระวัง", overdue: "ค้างนาน",
-              };
-              return (
-                <Box key={row.wholesaler_id} sx={{
-                  p: 1.5, borderRadius: '10px', border: `1px solid ${G.border}`,
-                  borderLeft: `3px solid ${bucketColor[row.bucket]}`,
-                  display: 'flex', alignItems: 'center', gap: 1.5, flexWrap: 'wrap',
-                }}>
-                  <Box sx={{ flex: '1 1 160px', minWidth: 0 }}>
-                    <Typography sx={{ fontSize: 14, fontWeight: 600, color: G.text }} noWrap>
-                      {row.wholesaler_name}
-                    </Typography>
-                    <Typography sx={{ fontSize: 11.5, color: G.textMuted }}>
-                      ฝากตั้งแต่ {dayjs(row.oldest_unmatched_date).locale('th').format('D MMM BB')}
-                    </Typography>
-                  </Box>
-                  <Box sx={{ textAlign: 'right' }}>
-                    <Typography sx={{ fontFamily: MONO, fontWeight: 700, fontSize: 15, color: G.text }}>
-                      {row.balance_965_gram.toFixed(3)} <span style={{ fontSize: 11, color: G.textMuted, fontWeight: 400 }}>ก.</span>
-                    </Typography>
-                    <Typography sx={{ fontSize: 11.5, color: G.textMuted, fontFamily: MONO }}>
-                      ค้าง {row.days_outstanding} วัน
-                    </Typography>
-                  </Box>
-                  <Box sx={{
-                    px: 1, py: 0.25, borderRadius: '6px', fontSize: 11, fontWeight: 700,
-                    color: bucketColor[row.bucket], bgcolor: bucketBg[row.bucket],
-                    border: `1px solid ${bucketColor[row.bucket]}`,
-                  }}>
-                    {bucketLabel[row.bucket]}
-                  </Box>
-                </Box>
-              );
-            })}
           </Stack>
+        ) : (
+          // Desktop: three stats side-by-side + buttons on right
+          <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 2.5 }}>
+            <Stack direction="row" spacing={3} divider={
+              <Box sx={{ width: '1px', height: 36, bgcolor: G.border }} />
+            } alignItems="center">
+              <Box>
+                <Typography sx={{ fontSize: 10.5, color: G.textFaint, letterSpacing: '.12em', textTransform: 'uppercase' }}>
+                  จ่ายไป (เทียบ 96.5%)
+                </Typography>
+                <Typography sx={{ fontFamily: MONO, fontSize: 20, fontWeight: 700, color: G.text, lineHeight: 1.1 }}>
+                  {given965.toFixed(2)}<Box component="span" sx={{ fontSize: 12, color: G.textMuted, ml: 0.5, fontWeight: 400 }}>กรัม</Box>
+                </Typography>
+                <Typography sx={{ fontSize: 11, color: G.textMuted, mt: 0.25 }}>
+                  แท่ง 96.5% {barTotals.pieces} แท่ง + 99.99% {fineGram.toLocaleString()} ก.
+                </Typography>
+              </Box>
+              <Box>
+                <Typography sx={{ fontSize: 10.5, color: G.textFaint, letterSpacing: '.12em', textTransform: 'uppercase' }}>
+                  ได้กลับ (เทียบ 96.5%)
+                </Typography>
+                <Typography sx={{ fontFamily: MONO, fontSize: 20, fontWeight: 700, color: G.text, lineHeight: 1.1 }}>
+                  {received965.toFixed(2)}<Box component="span" sx={{ fontSize: 12, color: G.textMuted, ml: 0.5, fontWeight: 400 }}>กรัม</Box>
+                </Typography>
+                <Typography sx={{ fontSize: 11, color: G.textMuted, mt: 0.25 }}>
+                  รูปพรรณ {(parseFloat(form.weight_baht) || 0).toFixed(2)} บาท · แท่งคืน {recvTotals.pieces} แท่ง
+                </Typography>
+              </Box>
+              <Box>
+                <Typography sx={{ fontSize: 10.5, color: G.textFaint, letterSpacing: '.12em', textTransform: 'uppercase' }}>
+                  ส่วนต่าง · {diffLabel}
+                </Typography>
+                <Typography sx={{ fontFamily: MONO, fontSize: 20, fontWeight: 700, color: diffColor, lineHeight: 1.1 }}>
+                  {diff965 >= 0 ? '+' : ''}{diff965.toFixed(2)}
+                  <Box component="span" sx={{ fontSize: 12, color: G.textMuted, ml: 0.5, fontWeight: 400 }}>กรัม</Box>
+                </Typography>
+                <Box sx={{
+                  display: 'inline-flex', alignItems: 'center', mt: 0.25,
+                  fontFamily: MONO, fontSize: 11, fontWeight: 600,
+                  px: 0.75, py: 0.125, borderRadius: '6px',
+                  color: diffColor,
+                  bgcolor: diff965 > 0 ? G.warningBg : diff965 < 0 ? G.successBg : 'transparent',
+                }}>
+                  {diff965 >= 0 ? '+' : ''}{diffBaht.toFixed(2)} บาท (96.5%)
+                </Box>
+              </Box>
+            </Stack>
+            <Stack direction="row" spacing={1.25}>
+              <Button variant="outlined" onClick={handleClear}
+                sx={{ borderRadius: '10px', borderColor: G.border, color: G.textSub, minHeight: 44, px: 2.5,
+                  '&:hover': { borderColor: G.danger, color: G.danger } }}>
+                เคลียร์ฟอร์ม
+              </Button>
+              <Button variant="contained" onClick={handleSave} disabled={saving}
+                sx={{ borderRadius: '10px', bgcolor: G.accent, color: G.paper, minHeight: 44, fontWeight: 600, px: 3,
+                  '&:hover': { bgcolor: alpha(G.accent, 0.85) } }}>
+                {saving ? "กำลังบันทึก..." : "บันทึก"}
+              </Button>
+            </Stack>
+          </Box>
         )}
-      </Paper>
+      </Box>
 
       {/* Add wholesaler dialog */}
       <Dialog open={addOpen} onClose={() => setAddOpen(false)}
