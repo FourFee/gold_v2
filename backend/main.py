@@ -12,7 +12,7 @@ app = FastAPI(docs_url="/docs" if _docs else None, redoc_url=None,
               openapi_url="/openapi.json" if _docs else None)
 
 create_db()
-install_listeners()
+install_listeners()/resume
 
 _prod_origin = os.environ.get("FRONTEND_URL", "http://178.128.80.147")
 _dev_origins  = ["http://localhost:3000", "http://localhost:5173"]

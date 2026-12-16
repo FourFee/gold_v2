@@ -8,7 +8,6 @@ import {
   Snackbar, Stack, Table, TableBody, TableCell, TableHead, TableRow, TextField, Typography,
   useMediaQuery,
 } from "@mui/material";
-import InventoryIcon from "@mui/icons-material/Inventory";
 import FactCheckIcon from "@mui/icons-material/FactCheck";
 import TuneIcon from "@mui/icons-material/Tune";
 import dayjs from "dayjs";
@@ -135,7 +134,14 @@ export default function BarStockPage() {
   const theme = useTheme();
   const G = makeG(theme);
   const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
-  const paperSx = { borderRadius: 3, bgcolor: G.paper, border: `1px solid ${G.border}`, boxShadow: "0 1px 0 rgba(27,23,19,.04),0 8px 24px -14px rgba(27,23,19,.14)" };
+  const paperSx = {
+    borderRadius: "14px",
+    background: `linear-gradient(180deg, ${G.paper} 0%, ${G.bg2} 100%)`,
+    border: `1px solid ${G.border}`,
+    boxShadow: theme.palette.mode === "dark"
+      ? "0 1px 0 rgba(255,245,220,.02) inset, 0 24px 60px -36px rgba(0,0,0,.8)"
+      : "0 1px 0 rgba(27,23,19,.04),0 8px 24px -14px rgba(27,23,19,.14)",
+  };
   const [stock, setStock] = useState<StockData | null>(null);
   const [moves, setMoves] = useState<Move[]>([]);
   const [filterSize, setFilterSize] = useState<number | "">("");
@@ -388,13 +394,12 @@ export default function BarStockPage() {
         key={s.size_id}
         elevation={0}
         sx={{
-          borderRadius: 2,
+          borderRadius: "12px",
           p: 1.5,
           mb: 1,
-          bgcolor: low ? undefined : G.paper,
           background: low
             ? `linear-gradient(90deg, ${G.warningBg} 0%, ${G.paper} 55%)`
-            : undefined,
+            : `linear-gradient(180deg, ${G.paper} 0%, ${G.bg2} 100%)`,
           border: `1px solid ${low ? G.warning : G.border}`,
           borderLeft: low ? `3px solid ${G.warning}` : `1px solid ${G.border}`,
         }}
@@ -540,49 +545,109 @@ export default function BarStockPage() {
   return (
     <Box sx={{ bgcolor: G.bg, minHeight: "100vh", p: { xs: 1.5, sm: 3, md: 4 } }}>
     <Box sx={{ maxWidth: 1100, mx: "auto" }}>
-      <Stack direction="row" justifyContent="space-between" alignItems="center" mb={2} flexWrap="wrap" gap={2}>
-        <Stack direction="row" alignItems="center" gap={1} flexWrap="wrap">
-          <Typography sx={{ fontSize: 18, fontWeight: 600, color: G.text }} display="flex" alignItems="center" gap={1}>
-            <InventoryIcon sx={{ color: G.accent }} /> สต๊อกทองแท่ง (แยกตามขนาด)
+      {/* ───── Page header — elegant accent-word style ───── */}
+      <Stack
+        direction={{ xs: "column", sm: "row" }}
+        justifyContent="space-between"
+        alignItems={{ xs: "stretch", sm: "flex-end" }}
+        mb={3.5}
+        gap={{ xs: 1.25, sm: 2 }}
+      >
+        <Box>
+          <Typography
+            component="h1"
+            sx={{
+              fontFamily: '"Kanit","Sarabun",system-ui,sans-serif',
+              fontSize: { xs: "24px", sm: "28px", md: "36px" },
+              fontWeight: 500,
+              letterSpacing: ".5px",
+              lineHeight: 1.1,
+              color: G.text,
+              m: 0,
+            }}
+          >
+            สต๊อก
+            <Box component="span" sx={{ color: G.brassLight, fontWeight: 700 }}>ทองแท่ง</Box>
           </Typography>
+          <Typography
+            sx={{
+              fontFamily: '"Sarabun",system-ui,sans-serif',
+              fontSize: 13,
+              color: G.textMuted,
+              mt: 0.75,
+            }}
+          >
+            แยกตามขนาด · นับสต๊อก/ปรับยอด · ดูการเคลื่อนไหวล่าสุด
+          </Typography>
+        </Box>
+        <Stack direction="row" alignItems="center" spacing={1} flexWrap="wrap" sx={{ rowGap: 1 }}>
           {stock && stock.low_count > 0 && (
-            <Chip size="small" label={`${stock.low_count} ขนาดต่ำกว่ากำหนด`}
+            <Chip size="small" label={`${stock.low_count} ขนาดต่ำกว่ากำหนด · ควรเติม`}
               sx={{ bgcolor: G.warningBg, color: G.warning, fontWeight: 600, border: `1px solid ${G.warning}` }} />
           )}
+          {!counting ? (
+            <>
+              <Button variant="outlined" startIcon={<TuneIcon />} onClick={openLevels} disabled={!stock}
+                sx={{ borderRadius: "10px", borderColor: G.border, color: G.textSub,
+                  fontFamily: '"Kanit",sans-serif', fontWeight: 400,
+                  "&:hover": { borderColor: G.accent, color: G.accent } }}>
+                ตั้งค่ายอดขั้นต่ำ/เป้าหมาย
+              </Button>
+              <Button variant="contained" startIcon={<FactCheckIcon />} onClick={startCount} disabled={!stock}
+                sx={{ borderRadius: "10px", bgcolor: G.brassLight, color: G.paper,
+                  fontFamily: '"Kanit",sans-serif', fontWeight: 500, letterSpacing: ".4px",
+                  "&:hover": { bgcolor: G.accent, filter: "brightness(1.05)" } }}>
+                {stock?.has_opening ? "นับสต๊อก / ปรับยอด" : "นับสต๊อกครั้งแรก (ยอดยกมา)"}
+              </Button>
+            </>
+          ) : (
+            <>
+              <Button variant="contained" color="success" onClick={saveCount} disabled={saving}>
+                {saving ? "กำลังบันทึก..." : "บันทึกผลการนับ"}
+              </Button>
+              <Button variant="outlined" onClick={() => setCounting(false)}>ยกเลิก</Button>
+            </>
+          )}
         </Stack>
-        {!counting ? (
-          <Stack direction="row" spacing={1} flexWrap="wrap">
-            <Button variant="outlined" startIcon={<TuneIcon />} onClick={openLevels} disabled={!stock}
-              sx={{ borderRadius: "10px", borderColor: G.border, color: G.textSub,
-                "&:hover": { borderColor: G.accent, color: G.accent } }}>
-              ตั้งค่ายอดขั้นต่ำ/เป้าหมาย
-            </Button>
-            <Button variant="contained" startIcon={<FactCheckIcon />} onClick={startCount} disabled={!stock}
-              sx={{ borderRadius: "10px", bgcolor: G.accent, fontWeight: 600, "&:hover": { bgcolor: G.accent2 } }}>
-              {stock?.has_opening ? "นับสต๊อก / ปรับยอด" : "นับสต๊อกครั้งแรก (ยอดยกมา)"}
-            </Button>
-          </Stack>
-        ) : (
-          <Stack direction="row" spacing={1}>
-            <Button variant="contained" color="success" onClick={saveCount} disabled={saving}>
-              {saving ? "กำลังบันทึก..." : "บันทึกผลการนับ"}
-            </Button>
-            <Button variant="outlined" onClick={() => setCounting(false)}>ยกเลิก</Button>
-          </Stack>
-        )}
       </Stack>
 
       {stock && !stock.has_opening && (
-        <Alert severity="warning" sx={{ mb: 2 }}>
-          ยังไม่ได้นับยอดยกมา — กด "นับสต๊อกครั้งแรก" แล้วใส่จำนวนแท่งที่มีจริงในตู้ทุกขนาด
-          หลังจากนั้นแท่ง 1 บาทขึ้นไปจะขาย/แลกเกินจำนวนที่มีไม่ได้ (แท่งเล็กแค่เตือน)
-        </Alert>
+        <Box sx={{
+          mb: 2,
+          px: 2, py: 1.25,
+          borderRadius: "10px",
+          bgcolor: G.warningBg,
+          border: `1px solid ${theme.palette.mode === "dark" ? "rgba(201,160,90,.3)" : "rgba(154,110,40,.3)"}`,
+          display: "flex", alignItems: "flex-start", gap: 1,
+          fontSize: 12.5,
+          color: G.text,
+          lineHeight: 1.5,
+        }}>
+          <Box component="span" sx={{ color: G.warning, fontSize: 14, lineHeight: 1.3, flexShrink: 0 }}>⚠</Box>
+          <Box component="span">
+            ยังไม่ได้นับยอดยกมา — กด "นับสต๊อกครั้งแรก" แล้วใส่จำนวนแท่งที่มีจริงในตู้ทุกขนาด
+            หลังจากนั้นแท่ง 1 บาทขึ้นไปจะขาย/แลกเกินจำนวนที่มีไม่ได้ (แท่งเล็กแค่เตือน)
+          </Box>
+        </Box>
       )}
       {anyReserved && stock?.pending_pickup && (
-        <Alert severity="info" sx={{ mb: 2 }}>
-          มีบิลรอรับทอง {stock.pending_pickup.bills} บิล ({stock.pending_pickup.pieces} แท่ง) — ลูกค้าจ่ายแล้ว ระบบตัดสต๊อกไปแล้ว
-          แต่แท่งยังอยู่ในตู้ ตอนนับให้นับ <b>ทุกแท่งในตู้รวมแท่งที่จองไว้</b> ระบบจะหักส่วนที่จองออกให้เอง
-        </Alert>
+        <Box sx={{
+          mb: 2,
+          px: 2, py: 1.25,
+          borderRadius: "10px",
+          bgcolor: G.brassBg,
+          border: `1px solid ${theme.palette.mode === "dark" ? "rgba(201,169,97,.3)" : "rgba(154,122,53,.28)"}`,
+          display: "flex", alignItems: "flex-start", gap: 1,
+          fontSize: 12.5,
+          color: G.text,
+          lineHeight: 1.5,
+        }}>
+          <Box component="span" sx={{ color: G.brass, fontSize: 14, lineHeight: 1.3, flexShrink: 0 }}>ℹ</Box>
+          <Box component="span">
+            มีบิลรอรับทอง {stock.pending_pickup.bills} บิล ({stock.pending_pickup.pieces} แท่ง) — ลูกค้าจ่ายแล้ว ระบบตัดสต๊อกไปแล้ว
+            แต่แท่งยังอยู่ในตู้ ตอนนับให้นับ <b>ทุกแท่งในตู้รวมแท่งที่จองไว้</b> ระบบจะหักส่วนที่จองออกให้เอง
+          </Box>
+        </Box>
       )}
       {stock?.last_count_date && (
         <Typography variant="body2" color="text.secondary" mb={1}>

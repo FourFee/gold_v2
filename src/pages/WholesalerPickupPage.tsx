@@ -29,6 +29,11 @@ import { Wholesaler } from "../types";
 import type { DepositAging, AgingBucket } from "../types/barStock";
 import BarLinesEditor, { emptySelection, selectionTotals, toApiLines, useBarSizes, type BarSelection, type BarSize } from "../components/BarLinesEditor";
 
+const KANIT = '"Kanit","Sarabun",system-ui,sans-serif';
+const SARABUN = '"Sarabun",system-ui,sans-serif';
+/** ขนาดที่ใช้บ่อย — bar grid จะโชว์แค่ 4 ตัวนี้ก่อน (บาท) */
+const COMMON_BAHT_SIZES = [5, 10, 1, 2];
+
 const MONO = '"JetBrains Mono", ui-monospace, monospace';
 const DRAWER_WIDTH = 264; // ตาม MainLayout
 const STICKY_PAD_DESKTOP = 100; // padding bottom สำหรับ sticky bar
@@ -175,6 +180,37 @@ export default function WholesalerPickupPage() {
       }
     }
   }, [sizes]); // eslint-disable-line
+
+  // ───── bar-grid collapse (common 4 sizes + expand) ─────
+  const [barsExpanded, setBarsExpanded] = useState(false);
+  const [recvBarsExpanded, setRecvBarsExpanded] = useState(false);
+
+  // ids ของขนาด "common" 4 ตัว (5/10/1/2 บาท) — ตามลำดับ mockup
+  const commonIds = useMemo(() => {
+    const ids: number[] = [];
+    COMMON_BAHT_SIZES.forEach(b => {
+      const s = sizes.find(x => Math.abs(x.weight_baht - b) < 0.01);
+      if (s) ids.push(s.id);
+    });
+    return ids;
+  }, [sizes]);
+
+  const extraCount = Math.max(0, sizes.length - commonIds.length);
+
+  /** sx ที่ซ่อน bar-card ที่ไม่ใช่ common เมื่อยังไม่ expand
+   * BarLinesEditor โครงสร้าง: <Box>→<Typography>+<Grid container>→<Grid item/>
+   * เราห่อ <Box> รอบอีกชั้น แล้วใช้ selector เจาะลงไปถึง Grid items ด้านใน
+   */
+  const makeBarGridCollapseSx = (expanded: boolean) => {
+    if (expanded || sizes.length === 0 || commonIds.length === 0) return {};
+    const hidden: Record<string, { display: 'none' }> = {};
+    sizes.forEach((s, idx) => {
+      if (!commonIds.includes(s.id)) {
+        hidden[`& .MuiGrid-container > .MuiGrid-item:nth-of-type(${idx + 1})`] = { display: 'none' };
+      }
+    });
+    return hidden;
+  };
 
   const applyCombo = (c: QuickCombo) => {
     setBars({ counts: { ...c.counts }, others: [] });
@@ -348,36 +384,77 @@ export default function WholesalerPickupPage() {
   const inputSx = {
     '& .MuiOutlinedInput-root': {
       borderRadius: '10px',
+      bgcolor: G.bg2,
+      fontFamily: KANIT,
+      fontSize: 14,
       '& fieldset': { borderColor: G.border },
       '&:hover fieldset': { borderColor: G.accent },
-      '&.Mui-focused fieldset': { borderColor: G.accent },
+      '&.Mui-focused fieldset': { borderColor: G.brass, boxShadow: `0 0 0 3px ${G.brassBg}` },
     },
-    '& .MuiInputLabel-root.Mui-focused': { color: G.accent },
+    '& .MuiOutlinedInput-input': { py: '10px', px: '14px' },
+    '& .MuiInputLabel-root': {
+      fontFamily: KANIT, fontSize: 11, letterSpacing: '1px',
+      color: G.textDim, textTransform: 'uppercase',
+    },
+    '& .MuiInputLabel-root.Mui-focused': { color: G.brass },
   };
 
   const labelSx = {
-    fontSize: 11, fontWeight: 700, color: G.textFaint, textTransform: 'uppercase' as const,
-    letterSpacing: '.1em', mb: 1, fontFamily: MONO,
+    fontFamily: KANIT,
+    fontSize: 11, fontWeight: 400, color: G.textDim,
+    textTransform: 'uppercase' as const,
+    letterSpacing: '1px', mb: 0.75,
   };
 
-  // ───── numbered section title component ─────
+  // ───── card styling (mockup .card) ─────
+  const cardSx = {
+    p: { xs: 2, sm: 3 },
+    borderRadius: '14px',
+    background: `linear-gradient(180deg, ${G.paper} 0%, ${G.bg2} 100%)`,
+    border: `1px solid ${G.border}`,
+    boxShadow: theme.palette.mode === 'dark'
+      ? '0 1px 0 rgba(255,245,220,.02) inset, 0 24px 60px -36px rgba(0,0,0,.8)'
+      : '0 1px 0 rgba(27,23,19,.04),0 8px 24px -14px rgba(27,23,19,.14)',
+  } as const;
+
+  // ───── numbered section title (mockup .section-title) ─────
   const SectionTitle = ({ num, title, hint }: { num: number; title: string; hint?: string }) => (
-    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25, mt: 0.5 }}>
+    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25, mt: 2.25, mb: 1.5 }}>
       <Box sx={{
         display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
-        width: 24, height: 24, borderRadius: '7px',
-        bgcolor: G.accent, color: G.paper,
-        fontFamily: MONO, fontSize: 12, fontWeight: 700,
+        width: 22, height: 22, borderRadius: '6px',
+        bgcolor: G.brass, color: theme.palette.mode === 'dark' ? '#15110d' : G.paper,
+        fontFamily: '"JetBrains Mono",ui-monospace,monospace', fontSize: 12, fontWeight: 700,
       }}>{num}</Box>
-      <Typography sx={{ fontSize: 14, fontWeight: 700, color: G.accent, letterSpacing: '.03em' }}>
+      <Typography sx={{
+        fontFamily: KANIT, fontSize: 14, fontWeight: 600,
+        color: G.brassLight, letterSpacing: '.5px',
+      }}>
         {title}
       </Typography>
       {hint && (
-        <Typography sx={{ fontSize: 11.5, color: G.textFaint, flexShrink: 1, minWidth: 0 }} noWrap>
+        <Typography sx={{ fontFamily: SARABUN, fontSize: 12.5, color: G.textDim, flexShrink: 1, minWidth: 0 }} noWrap>
           · {hint}
         </Typography>
       )}
-      <Box sx={{ flex: 1, height: '1px', bgcolor: G.border }} />
+    </Box>
+  );
+
+  // ───── divider with centered text (mockup .divider-text) ─────
+  const DividerText = ({ children }: { children: React.ReactNode }) => (
+    <Box sx={{
+      display: 'flex', alignItems: 'center', gap: 1.5,
+      my: 2,
+      color: G.textDim,
+      fontFamily: KANIT,
+      fontSize: 11.5,
+      letterSpacing: '1.5px',
+      textTransform: 'uppercase',
+      '&::before, &::after': {
+        content: '""', flex: 1, height: '1px', bgcolor: G.border,
+      },
+    }}>
+      {children}
     </Box>
   );
 
@@ -425,9 +502,7 @@ export default function WholesalerPickupPage() {
   // ───── Aging card (shared between desktop sidebar + mobile card) ─────
   const AgingCard = (
     <Paper elevation={0} sx={{
-      p: { xs: 2.5, sm: 3 }, borderRadius: 3,
-      bgcolor: G.paper, border: `1px solid ${G.border}`,
-      boxShadow: '0 1px 0 rgba(27,23,19,.04),0 8px 24px -14px rgba(27,23,19,.14)',
+      ...cardSx,
       position: { md: 'sticky' as const }, top: { md: 16 },
     }}>
       <Typography sx={{
@@ -521,30 +596,40 @@ export default function WholesalerPickupPage() {
       p: { xs: 1.5, sm: 3, md: 4 },
       pb: { xs: `${STICKY_PAD_MOBILE}px`, md: `${STICKY_PAD_DESKTOP}px` },
     }}>
+      {/* ───── Page header — elegant accent-word style ───── */}
+      <Box sx={{ maxWidth: 1240, mx: 'auto', mb: { xs: 2, sm: 3.5 } }}>
+        <Stack
+          direction={{ xs: 'column', sm: 'row' }}
+          justifyContent="space-between"
+          alignItems={{ xs: 'stretch', sm: 'flex-end' }}
+          gap={{ xs: 1.25, sm: 2 }}
+        >
+          <Box>
+            <Typography component="h1" sx={{
+              fontFamily: KANIT,
+              fontSize: { xs: '24px', sm: '28px', md: '36px' },
+              fontWeight: 500, letterSpacing: '.5px', lineHeight: 1.1,
+              color: G.text, m: 0,
+            }}>
+              หยิบทอง
+              <Box component="span" sx={{ color: G.brassLight, fontWeight: 700 }}>จากร้านส่ง</Box>
+            </Typography>
+            <Typography sx={{
+              fontFamily: SARABUN, fontSize: 13, color: G.textMuted, mt: 0.75,
+            }}>
+              {new Date().toLocaleString("th-TH", { dateStyle: 'full', timeStyle: 'short' })}
+              <Box component="span" sx={{ display: { xs: 'none', sm: 'inline' } }}>
+                {" · ฝากทอง 96.5% / 99.99% แล้วหยิบรูปพรรณหรือแท่งกลับได้"}
+              </Box>
+            </Typography>
+          </Box>
+        </Stack>
+      </Box>
+
       <Grid container spacing={2.5} sx={{ maxWidth: 1240, mx: 'auto' }}>
         {/* ───── MAIN FORM ───── */}
         <Grid item xs={12} md={8}>
-          <Paper elevation={0} sx={{
-            p: { xs: 2.5, sm: 3.5 }, borderRadius: 3,
-            bgcolor: G.paper, border: `1px solid ${G.border}`,
-            boxShadow: '0 1px 0 rgba(27,23,19,.04),0 8px 24px -14px rgba(27,23,19,.14)',
-          }}>
-            {/* Header */}
-            <Box sx={{ mb: 3, pb: 2.5, borderBottom: `1px solid ${G.border}` }}>
-              <Typography sx={{
-                fontSize: 18, fontWeight: 600, color: G.text, letterSpacing: '-.01em',
-                display: 'flex', alignItems: 'center', gap: 1,
-                '&::before': { content: '""', width: 4, height: 20, bgcolor: G.accent, borderRadius: 1, display: 'inline-block' },
-              }}>
-                หยิบทองจากร้านส่ง
-              </Typography>
-              <Typography sx={{ color: G.textMuted, fontSize: 12.5, mt: 0.5, fontFamily: MONO }}>
-                {new Date().toLocaleString("th-TH", { dateStyle: 'full', timeStyle: 'short' })}
-              </Typography>
-              <Typography sx={{ color: G.textMuted, fontSize: 12, mt: 0.5 }}>
-                ฝากทองแท่ง 96.5% / 99.99% ไว้ที่ร้านส่ง แล้วหยิบรูปพรรณหรือแท่ง 96.5% กลับตามเนื้อทอง (ฝากกับหยิบแยกรายการได้)
-              </Typography>
-            </Box>
+          <Paper elevation={0} sx={cardSx}>
 
             <Grid container spacing={2.5}>
               {/* ร้านส่ง + วันที่ */}
@@ -597,7 +682,7 @@ export default function WholesalerPickupPage() {
 
               {/* Quick combos */}
               <Grid item xs={12}>
-                <Typography sx={{ ...labelSx, mb: 1 }}>⚡ Combo ที่ใช้บ่อย</Typography>
+                <DividerText>⚡ COMBO ที่ใช้บ่อย</DividerText>
                 <Stack direction="row" spacing={1} sx={{
                   flexWrap: 'wrap', gap: 1,
                   maxHeight: combos.length > 8 ? 140 : 'auto',
@@ -682,12 +767,42 @@ export default function WholesalerPickupPage() {
               </Grid>
 
               <Grid item xs={12}>
-                <Typography sx={{ ...labelSx }}>แท่ง 96.5% จากตู้ (ตัดสต๊อก)</Typography>
+                <DividerText>แท่ง 96.5% จากตู้</DividerText>
                 {!hasOpening && (
-                  <Alert severity="info" sx={{ mb: 1.5 }}>ยังไม่ได้นับสต๊อกยกมา — ระบบยังไม่บล็อกถ้าเลือกเกินสต๊อก</Alert>
+                  <Box sx={{
+                    mb: 1.5, px: 1.75, py: 1,
+                    borderRadius: '10px',
+                    bgcolor: G.brassBg,
+                    border: `1px solid ${theme.palette.mode === 'dark' ? 'rgba(201,169,97,.3)' : 'rgba(154,122,53,.28)'}`,
+                    fontSize: 12.5, color: G.text, fontFamily: SARABUN,
+                    display: 'flex', alignItems: 'flex-start', gap: 1,
+                  }}>
+                    <Box component="span" sx={{ color: G.brass, fontSize: 13, flexShrink: 0 }}>ℹ</Box>
+                    ยังไม่ได้นับสต๊อกยกมา — ระบบยังไม่บล็อกถ้าเลือกเกินสต๊อก
+                  </Box>
                 )}
-                <BarLinesEditor sizes={sizes} value={bars} onChange={setBars}
-                  allowOther={false} stock={stock} warnOverStock={hasOpening} />
+                <Box sx={makeBarGridCollapseSx(barsExpanded)}>
+                  <BarLinesEditor sizes={sizes} value={bars} onChange={setBars}
+                    allowOther={false} stock={stock} warnOverStock={hasOpening} />
+                </Box>
+                {extraCount > 0 && commonIds.length > 0 && (
+                  <Box sx={{ mt: 1.25 }}>
+                    <Button
+                      fullWidth
+                      onClick={() => setBarsExpanded(e => !e)}
+                      sx={{
+                        borderRadius: '10px',
+                        border: `1px dashed ${G.border}`,
+                        color: G.textDim, fontSize: 12, textTransform: 'none',
+                        fontFamily: KANIT, fontWeight: 400,
+                        py: 1,
+                        '&:hover': { borderColor: G.accent, color: G.accent, bgcolor: alpha(G.accent, 0.04) },
+                      }}
+                    >
+                      {barsExpanded ? '− ซ่อนขนาดอื่น ๆ' : `+ ดูขนาดอื่น ๆ (${extraCount})`}
+                    </Button>
+                  </Box>
+                )}
               </Grid>
 
               {/* ───── SECTION 2: ACCORDION — หยิบได้กลับ ───── */}
@@ -714,18 +829,21 @@ export default function WholesalerPickupPage() {
                     },
                   }}
                 >
-                  <AccordionSummary expandIcon={<ExpandMoreIcon sx={{ color: accExpanded ? G.accent : G.textMuted }} />}>
+                  <AccordionSummary expandIcon={<ExpandMoreIcon sx={{ color: accExpanded ? G.brass : G.textMuted }} />}>
                     <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25, flex: 1, minWidth: 0 }}>
                       <Box sx={{
                         display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
-                        width: 24, height: 24, borderRadius: '7px',
-                        bgcolor: G.accent, color: G.paper,
-                        fontFamily: MONO, fontSize: 12, fontWeight: 700,
+                        width: 22, height: 22, borderRadius: '6px',
+                        bgcolor: G.brass, color: theme.palette.mode === 'dark' ? '#15110d' : G.paper,
+                        fontFamily: '"JetBrains Mono",ui-monospace,monospace', fontSize: 12, fontWeight: 700,
                       }}>2</Box>
-                      <Typography sx={{ fontSize: 14, fontWeight: 700, color: G.accent, letterSpacing: '.03em' }}>
+                      <Typography sx={{
+                        fontFamily: KANIT, fontSize: 14, fontWeight: 600,
+                        color: G.brassLight, letterSpacing: '.5px',
+                      }}>
                         หยิบได้กลับ
                       </Typography>
-                      <Typography sx={{ fontSize: 11.5, color: G.textFaint }} noWrap>
+                      <Typography sx={{ fontFamily: SARABUN, fontSize: 12.5, color: G.textDim }} noWrap>
                         · เว้นว่างได้ ถ้าแค่ไปฝาก
                       </Typography>
                     </Box>
@@ -759,8 +877,28 @@ export default function WholesalerPickupPage() {
                           InputProps={{ sx: { fontFamily: MONO, bgcolor: alpha(G.accent, 0.04) } }} />
                       </Grid>
                       <Grid item xs={12}>
-                        <Typography sx={{ ...labelSx }}>แท่ง 96.5% ที่ได้กลับ (เข้าตู้)</Typography>
-                        <BarLinesEditor sizes={sizes} value={recvBars} onChange={setRecvBars} allowOther={false} />
+                        <DividerText>แท่ง 96.5% ที่ได้กลับ (เข้าตู้)</DividerText>
+                        <Box sx={makeBarGridCollapseSx(recvBarsExpanded)}>
+                          <BarLinesEditor sizes={sizes} value={recvBars} onChange={setRecvBars} allowOther={false} />
+                        </Box>
+                        {extraCount > 0 && commonIds.length > 0 && (
+                          <Box sx={{ mt: 1.25 }}>
+                            <Button
+                              fullWidth
+                              onClick={() => setRecvBarsExpanded(e => !e)}
+                              sx={{
+                                borderRadius: '10px',
+                                border: `1px dashed ${G.border}`,
+                                color: G.textDim, fontSize: 12, textTransform: 'none',
+                                fontFamily: KANIT, fontWeight: 400,
+                                py: 1,
+                                '&:hover': { borderColor: G.accent, color: G.accent, bgcolor: alpha(G.accent, 0.04) },
+                              }}
+                            >
+                              {recvBarsExpanded ? '− ซ่อนขนาดอื่น ๆ' : `+ ดูขนาดอื่น ๆ (${extraCount})`}
+                            </Button>
+                          </Box>
+                        )}
                       </Grid>
                     </Grid>
                   </AccordionDetails>
