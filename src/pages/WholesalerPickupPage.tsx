@@ -505,7 +505,6 @@ export default function WholesalerPickupPage() {
   const AgingCard = (
     <Paper elevation={0} sx={{
       ...cardSx,
-      position: { md: 'sticky' as const }, top: { md: 16 },
     }}>
       <Typography sx={{
         fontSize: 15, fontWeight: 600, color: G.text, mb: 1.5,
@@ -539,7 +538,8 @@ export default function WholesalerPickupPage() {
           ไม่มีทองฝากค้าง
         </Typography>
       ) : (
-        <Stack spacing={1}>
+        <>
+        <Box sx={{ display: 'grid', gap: 1, gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr', md: '1fr 1fr 1fr' } }}>
           {aging.map(row => (
             <Box
               key={row.wholesaler_id}
@@ -554,7 +554,7 @@ export default function WholesalerPickupPage() {
                 '&:hover': {
                   bgcolor: alpha(G.accent, 0.05),
                   borderColor: G.borderStrong,
-                  transform: 'translateX(2px)',
+                  transform: 'translateY(-1px)',
                 },
               }}
             >
@@ -581,13 +581,14 @@ export default function WholesalerPickupPage() {
               </Box>
             </Box>
           ))}
+        </Box>
           <Box sx={{
-            mt: 1, pt: 1.5, borderTop: `1px dashed ${G.border}`,
+            mt: 1.5, pt: 1.5, borderTop: `1px dashed ${G.border}`,
             fontSize: 11.5, color: G.textFaint, textAlign: 'center',
           }}>
             กดชื่อร้านเพื่อเลือกร้านในฟอร์มทันที
           </Box>
-        </Stack>
+        </>
       )}
     </Paper>
   );
@@ -599,7 +600,7 @@ export default function WholesalerPickupPage() {
       pb: { xs: `${STICKY_PAD_MOBILE}px`, md: `${STICKY_PAD_DESKTOP}px` },
     }}>
       {/* ───── Page header — elegant accent-word style ───── */}
-      <Box sx={{ maxWidth: 1240, mx: 'auto', mb: { xs: 2, sm: 3.5 } }}>
+      <Box sx={{ maxWidth: 980, mx: 'auto', mb: { xs: 2, sm: 3.5 } }}>
         <Stack
           direction={{ xs: 'column', sm: 'row' }}
           justifyContent="space-between"
@@ -628,9 +629,10 @@ export default function WholesalerPickupPage() {
         </Stack>
       </Box>
 
-      <Grid container spacing={2.5} sx={{ maxWidth: 1240, mx: 'auto' }}>
+      <Box sx={{ maxWidth: 980, mx: 'auto' }}>
+      <Grid container spacing={2.5}>
         {/* ───── MAIN FORM ───── */}
-        <Grid item xs={12} md={8}>
+        <Grid item xs={12}>
           <Paper elevation={0} sx={cardSx}>
 
             <Grid container spacing={2.5}>
@@ -685,18 +687,19 @@ export default function WholesalerPickupPage() {
               {/* Quick combos */}
               <Grid item xs={12}>
                 <DividerText>⚡ COMBO ที่ใช้บ่อย</DividerText>
-                <Stack direction="row" spacing={1} sx={{
-                  flexWrap: 'wrap', gap: 1,
-                  maxHeight: combos.length > 8 ? 140 : 'auto',
-                  overflowY: combos.length > 8 ? 'auto' : 'visible',
+                <Box sx={{
+                  display: 'grid', gap: 1,
+                  gridTemplateColumns: { xs: 'repeat(2, minmax(0, 1fr))', sm: 'repeat(3, minmax(0, 1fr))', md: 'repeat(4, minmax(0, 1fr))' },
+                  maxHeight: combos.length > 11 ? 156 : 'auto',
+                  overflowY: combos.length > 11 ? 'auto' : 'visible',
                 }}>
                   {combos.slice(0, 20).map(c => {
                     const w = comboWeight(c, sizes);
                     return (
                       <Box key={c.id} sx={{
-                        display: 'inline-flex', alignItems: 'center', gap: 0.5,
+                        display: 'flex', alignItems: 'center', gap: 0.5, minWidth: 0, height: 40,
                         bgcolor: G.bg2, border: `1px solid ${G.border}`,
-                        borderRadius: '10px', pl: 1.25, pr: 0.5, py: 0.5,
+                        borderRadius: '10px', pl: 1.25, pr: 0.5,
                         transition: 'all .15s ease',
                         '&:hover': { borderColor: G.accent, bgcolor: alpha(G.accent, 0.06) },
                       }}>
@@ -705,15 +708,15 @@ export default function WholesalerPickupPage() {
                           type="button"
                           onClick={() => applyCombo(c)}
                           sx={{
-                            all: 'unset', cursor: 'pointer',
-                            display: 'inline-flex', alignItems: 'center', gap: 0.75,
+                            all: 'unset', cursor: 'pointer', flex: 1, minWidth: 0, height: '100%',
+                            display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 0.75,
                             fontSize: 12.5, color: G.text, fontWeight: 500,
                           }}
                         >
-                          <span>{c.name}</span>
+                          <Box component="span" sx={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{c.name}</Box>
                           {w > 0 && (
                             <Box component="span" sx={{
-                              fontFamily: MONO, color: G.textMuted, fontSize: 11,
+                              fontFamily: MONO, color: G.textMuted, fontSize: 11, flexShrink: 0,
                             }}>{w.toFixed(2)} ก.</Box>
                           )}
                         </Box>
@@ -733,16 +736,16 @@ export default function WholesalerPickupPage() {
                     onClick={saveCurrentAsCombo}
                     startIcon={<BookmarkAddOutlinedIcon sx={{ fontSize: 14 }} />}
                     sx={{
-                      borderRadius: '10px',
+                      borderRadius: '10px', height: 40, minWidth: 0,
                       border: `1px dashed ${G.border}`,
                       color: G.textFaint, fontSize: 12, textTransform: 'none',
-                      px: 1.5, py: 0.5,
+                      px: 1.5, whiteSpace: 'nowrap',
                       '&:hover': { borderColor: G.accent, color: G.accent, bgcolor: alpha(G.accent, 0.04) },
                     }}
                   >
                     บันทึก combo ใหม่
                   </Button>
-                </Stack>
+                </Box>
               </Grid>
 
               <Grid item xs={12}>
@@ -968,11 +971,12 @@ export default function WholesalerPickupPage() {
           </Paper>
         </Grid>
 
-        {/* ───── AGING SIDEBAR / CARD ───── */}
-        <Grid item xs={12} md={4}>
+        {/* ───── AGING CARD (ใต้ฟอร์ม) ───── */}
+        <Grid item xs={12}>
           {AgingCard}
         </Grid>
       </Grid>
+      </Box>
 
       {/* ───── STICKY SUMMARY BAR ───── */}
       <Box sx={{
