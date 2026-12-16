@@ -21,7 +21,7 @@ from database import get_db
 from models import Wholesaler, WholesalerPickup
 from schemas import BarLineIn
 from bar_stock_service import (apply_pickup_lines, apply_pickup_received_lines,
-                               remove_pickup_moves, items_for_pickups)
+                               remove_pickup_moves, items_for_pickups, suggest_refill)
 from routers.web_port import hand_9999_balance
 from routers.periods import start_of_week
 
@@ -346,6 +346,21 @@ def deposit_balances(db: Session = Depends(get_db)):
         b["given_965_gram"] = round(b["given_965_gram"], 3)
         b["received_965_gram"] = round(b["received_965_gram"], 3)
     return sorted(out.values(), key=lambda x: -x["balance_965_gram"])
+
+
+# ───────────────── ⚡ แนะนำแท่งที่ควรรับคืนให้สต๊อกครบเป้าหมาย ─────────────────
+
+@router.get("/wholesaler-pickup/suggest-refill")
+def suggest_refill_for(wholesaler_id: int = Query(...), db: Session = Depends(get_db)):
+    """คำนวณแท่ง 96.5% ที่ควรรับคืนจากร้านส่งนี้ ให้แต่ละขนาดครบยอดเป้าหมาย (target_qty)
+
+    ไม่เกินทองฝากคงเหลือของร้าน — ไม่บันทึกอะไร แค่แนะนำให้หน้าฟอร์มกรอก
+    """
+    if db.query(Wholesaler).filter(Wholesaler.id == wholesaler_id).first() is None:
+        raise HTTPException(status_code=404, detail="ไม่พบร้านส่ง")
+    bal = next((b["balance_965_gram"] for b in deposit_balances(db)
+                if b["wholesaler_id"] == wholesaler_id), 0.0)
+    return suggest_refill(db, bal)
 
 
 # ───────────────── Deposit aging (ทองฝากค้างนาน) ─────────────────

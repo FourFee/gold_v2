@@ -1,7 +1,7 @@
 # path: gold/backend/routers/bar_stock.py
 # 📦 สต๊อกทองแท่งแยกตามขนาด: ดูยอดคงเหลือ, นับสต๊อก/ปรับยอด, ดูความเคลื่อนไหว
 
-from datetime import datetime, timezone
+from datetime import date as date_cls, datetime, timedelta, timezone
 from typing import Dict, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -12,8 +12,11 @@ from sqlalchemy.orm import Session
 from database import get_db
 from models import BarGold, BarSize, BarStockMove, WholesalerPickup
 from schemas import BarStockCount
-from bar_stock_service import (SOURCE_LABELS, has_opening, lock_stock_writes,
-                               stock_by_size, stock_summary)
+from bar_stock_service import (SOURCE_LABELS, apply_recast, count_history, has_opening,
+                               lock_stock_writes, remove_recast, stock_at, stock_by_size,
+                               stock_summary)
+
+BKK_TZ = timezone(timedelta(hours=7))
 
 router = APIRouter(tags=["Bar Stock"])
 
@@ -176,3 +179,75 @@ def list_moves(
             "note": m.note,
         })
     return out
+
+
+# ───────────────── 📊 ประวัติการนับสต๊อก ─────────────────
+
+@router.get("/bar-stock/count-history")
+def get_count_history(limit: int = Query(50, ge=1, le=500), db: Session = Depends(get_db)):
+    """การนับแต่ละครั้ง (เฉพาะครั้งที่มีส่วนต่าง) + สรุปขาด/เกินสะสมรายขนาด"""
+    return count_history(db, limit)
+
+
+# ───────────────── 📈 สต๊อกย้อนหลัง ─────────────────
+
+@router.get("/bar-stock/snapshot")
+def get_snapshot(date: date_cls = Query(..., description="YYYY-MM-DD (เวลาไทย) — ยอด ณ สิ้นวัน"),
+                 db: Session = Depends(get_db)):
+    """ยอดคงเหลือแต่ละขนาด ณ สิ้นวันที่เลือก (คำนวณจากความเคลื่อนไหวทั้งหมด)"""
+    end_bkk = datetime(date.year, date.month, date.day, tzinfo=BKK_TZ) + timedelta(days=1)
+    until = end_bkk.astimezone(timezone.utc).replace(tzinfo=None)
+    out = stock_at(db, until)
+    out["date"] = date.isoformat()
+    return out
+
+
+# ───────────────── 🔄 แปลงขนาดแท่ง ─────────────────
+
+class RecastIn(BaseModel):
+    from_size_id: int
+    from_qty: int = Field(..., gt=0, le=1000)
+    to_size_id: int
+    to_qty: int = Field(..., gt=0, le=10000)
+    note: Optional[str] = None
+
+
+@router.post("/bar-stock/recast")
+def create_recast(data: RecastIn, db: Session = Depends(get_db)):
+    """บันทึกการแปลงแท่ง เช่น หลอม 10 บาท × 1 → 1 บาท × 10 (ตัดต้นทาง เพิ่มปลายทาง)"""
+    info = apply_recast(db, data.from_size_id, data.from_qty, data.to_size_id, data.to_qty,
+                        datetime.now(timezone.utc), (data.note or "").strip() or None)
+    db.commit()
+    return {**info, "stock": summary_with_reserved(db)}
+
+
+@router.get("/bar-stock/recast")
+def list_recasts(limit: int = Query(50, ge=1, le=500), db: Session = Depends(get_db)):
+    """ประวัติการแปลงแท่ง (ใหม่ → เก่า) — 1 รายการ = คู่ ตัดออก/เพิ่มเข้า"""
+    sizes = {s.id: s.label for s in db.query(BarSize).all()}
+    moves = (db.query(BarStockMove).filter(BarStockMove.source == "recast")
+               .order_by(desc(BarStockMove.date), BarStockMove.id).all())
+    groups: dict = {}
+    for m in moves:
+        key = (m.date.isoformat() if m.date else "", m.note or "")
+        g = groups.get(key)
+        if g is None:
+            if len(groups) >= limit:
+                continue
+            g = groups[key] = {"id": m.id, "date": m.date, "note": m.note or "",
+                               "from": None, "to": None}
+        side = {"size_id": m.size_id, "label": sizes.get(m.size_id, "อื่นๆ"),
+                "qty": abs(m.qty), "weight_gram": m.weight_gram}
+        if m.qty < 0:
+            g["from"] = side
+        else:
+            g["to"] = side
+    return list(groups.values())
+
+
+@router.delete("/bar-stock/recast/{move_id}")
+def delete_recast(move_id: int, db: Session = Depends(get_db)):
+    """ยกเลิกการแปลงแท่ง (คืนยอดทั้ง 2 ขนาด)"""
+    remove_recast(db, move_id)
+    db.commit()
+    return {"status": "deleted", "stock": summary_with_reserved(db)}

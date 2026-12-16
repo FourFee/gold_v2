@@ -44,6 +44,7 @@ SOURCE_LABELS = {
     "wholesaler_in": "รับแท่งจากร้านส่ง",
     "opening": "ยอดยกมา (นับครั้งแรก)",
     "adjust": "ปรับยอดจากการนับ",
+    "recast": "แปลงขนาดแท่ง",
 }
 
 
@@ -399,3 +400,162 @@ def remove_port_moves(db: Session, tx: PortTx) -> None:
 
 def items_for_port(db: Session, tx_ids: List[int]) -> Dict[int, list]:
     return items_for_bills(db, tx_ids, owner="port")
+
+
+# ── 🔄 แปลงขนาดแท่ง (เช่น หลอม 10 บาท → 1 บาท × 10) ─────────────────────
+def apply_recast(db: Session, from_size_id: int, from_qty: int, to_size_id: int, to_qty: int,
+                 when, note: Optional[str] = None) -> dict:
+    """ตัดแท่งขนาดต้นทาง + เพิ่มแท่งขนาดปลายทาง (2 แถว source="recast" วันเวลาเดียวกัน)
+
+    ไม่ commit — ผู้เรียกต้อง commit เอง
+    """
+    sizes = _sizes(db)
+    if from_size_id not in sizes or to_size_id not in sizes:
+        raise HTTPException(status_code=400, detail="ไม่พบขนาดแท่ง")
+    if from_size_id == to_size_id:
+        raise HTTPException(status_code=400, detail="ขนาดต้นทางและปลายทางต้องต่างกัน")
+    _check_not_negative(db, sizes, {from_size_id: -from_qty}, None)
+    f, t = sizes[from_size_id], sizes[to_size_id]
+    from_gram = round(f.weight_gram * from_qty, 4)
+    to_gram = round(t.weight_gram * to_qty, 4)
+    label = f"{f.label} × {from_qty} → {t.label} × {to_qty}"
+    full_note = f"{label}" + (f" · {note}" if note else "")
+    db.add(BarStockMove(date=when, size_id=from_size_id, qty=-from_qty,
+                        weight_gram=from_gram, source="recast", note=full_note))
+    db.add(BarStockMove(date=when, size_id=to_size_id, qty=to_qty,
+                        weight_gram=to_gram, source="recast", note=full_note))
+    return {"label": label, "from_gram": from_gram, "to_gram": to_gram,
+            "diff_gram": round(to_gram - from_gram, 4)}
+
+
+def remove_recast(db: Session, move_id: int) -> None:
+    """ยกเลิกการแปลงแท่ง (ลบทั้งคู่) — ต้องไม่ทำให้ขนาดปลายทางติดลบ"""
+    m = db.query(BarStockMove).filter(BarStockMove.id == move_id).first()
+    if m is None or m.source != "recast":
+        raise HTTPException(status_code=404, detail="ไม่พบรายการแปลงแท่ง")
+    pair = db.query(BarStockMove).filter(BarStockMove.source == "recast",
+                                         BarStockMove.date == m.date,
+                                         BarStockMove.note == m.note).all()
+    delta: Dict[int, int] = defaultdict(int)
+    for p in pair:
+        delta[p.size_id] -= p.qty
+    _check_not_negative(db, _sizes(db), dict(delta), None)
+    for p in pair:
+        db.delete(p)
+    db.flush()
+
+
+# ── 📈 ยอดสต๊อกย้อนหลัง ณ เวลาใด ๆ ───────────────────────────────────────
+def stock_at(db: Session, until) -> dict:
+    """ยอดคงเหลือแต่ละขนาด ณ เวลา until (รวมรายการที่ date < until) — naive UTC"""
+    rows = (db.query(BarStockMove.size_id, func.coalesce(func.sum(BarStockMove.qty), 0))
+              .filter(BarStockMove.size_id.isnot(None), BarStockMove.date < until)
+              .group_by(BarStockMove.size_id).all())
+    qty_by = {sid: int(q) for sid, q in rows}
+    out, total_gram = [], 0.0
+    for s in db.query(BarSize).order_by(BarSize.sort_order, BarSize.id).all():
+        qty = qty_by.get(s.id, 0)
+        if not s.active and qty == 0:
+            continue
+        gram = s.weight_gram * qty
+        total_gram += gram
+        out.append({"size_id": s.id, "label": s.label, "weight_gram": s.weight_gram,
+                    "qty": qty, "total_gram": round(gram, 3),
+                    "total_baht": round(gram / BAR_BAHT_TO_GRAM, 4)})
+    return {"sizes": out, "total_gram": round(total_gram, 3),
+            "total_baht": round(total_gram / BAR_BAHT_TO_GRAM, 4)}
+
+
+# ── 📊 ประวัติการนับสต๊อก ─────────────────────────────────────────────────
+def count_history(db: Session, limit: int = 50) -> dict:
+    """การนับแต่ละครั้ง (จัดกลุ่มตามเวลาที่บันทึก) + สรุปส่วนต่างสะสมรายขนาด
+
+    การนับที่ตรงทุกขนาดจะไม่ทิ้งแถวไว้ จึงไม่ปรากฏในประวัติ
+    """
+    sizes = _sizes(db)
+    moves = (db.query(BarStockMove)
+               .filter(BarStockMove.source.in_(["opening", "adjust"]))
+               .order_by(BarStockMove.date.desc(), BarStockMove.id).all())
+    sessions: Dict[str, dict] = {}
+    per_size: Dict[int, dict] = {}
+    for m in moves:
+        key = m.date.isoformat() if m.date else ""
+        s = sessions.get(key)
+        if s is None:
+            if len(sessions) >= limit:
+                continue
+            s = sessions[key] = {"date": m.date, "source": m.source, "note": m.note or "",
+                                 "rows": [], "short_pieces": 0, "over_pieces": 0,
+                                 "net_gram": 0.0}
+        size = sizes.get(m.size_id)
+        label = size.label if size else "อื่นๆ"
+        signed_gram = (m.weight_gram if m.qty >= 0 else -m.weight_gram)
+        s["rows"].append({"size_id": m.size_id, "label": label, "diff": m.qty,
+                          "diff_gram": round(signed_gram, 4)})
+        if m.source == "adjust":
+            if m.qty < 0:
+                s["short_pieces"] += -m.qty
+            else:
+                s["over_pieces"] += m.qty
+            s["net_gram"] += signed_gram
+            ps = per_size.setdefault(m.size_id, {"size_id": m.size_id, "label": label,
+                                                 "weight_gram": size.weight_gram if size else 0,
+                                                 "short_times": 0, "short_pieces": 0,
+                                                 "over_pieces": 0, "net_pieces": 0,
+                                                 "net_gram": 0.0})
+            if m.qty < 0:
+                ps["short_times"] += 1
+                ps["short_pieces"] += -m.qty
+            else:
+                ps["over_pieces"] += m.qty
+            ps["net_pieces"] += m.qty
+            ps["net_gram"] += signed_gram
+    for s in sessions.values():
+        s["net_gram"] = round(s["net_gram"], 4)
+        s["rows"].sort(key=lambda r: -(sizes[r["size_id"]].weight_gram if r["size_id"] in sizes else 0))
+    by_size = sorted(per_size.values(), key=lambda r: -r["weight_gram"])
+    for r in by_size:
+        r["net_gram"] = round(r["net_gram"], 4)
+    adjust_sessions = [s for s in sessions.values() if s["source"] == "adjust"]
+    return {
+        "sessions": list(sessions.values()),
+        "by_size": by_size,
+        "total_short_pieces": sum(s["short_pieces"] for s in adjust_sessions),
+        "total_over_pieces": sum(s["over_pieces"] for s in adjust_sessions),
+        "total_net_gram": round(sum(s["net_gram"] for s in adjust_sessions), 4),
+    }
+
+
+# ── ⚡ แนะนำแท่งที่ควรรับคืนจากร้านส่ง ให้สต๊อกครบเป้าหมาย ─────────────────
+def suggest_refill(db: Session, balance_965_gram: float) -> dict:
+    """ขนาดที่ต่ำกว่า target_qty → จำนวนที่ขาด แล้วตัดให้พอดีกับทองฝากคงเหลือ
+
+    เติมขนาดที่ขาดมากสุด (สัดส่วนที่ขาดต่อเป้าหมาย) ก่อน — แท่งใหญ่ก่อนเมื่อเท่ากัน
+    """
+    summary = stock_summary(db)
+    needs = []
+    for r in summary["sizes"]:
+        target = r["target_qty"]
+        need = target - r["qty"]
+        if target > 0 and need > 0:
+            needs.append((need / target, r["weight_gram"], r, need))
+    needs.sort(key=lambda x: (-x[0], -x[1]))
+    remaining = max(0.0, balance_965_gram)
+    lines, need_gram, use_gram = [], 0.0, 0.0
+    for _, w, r, need in needs:
+        take = min(need, int((remaining + 1e-6) // w)) if w > 0 else 0
+        need_gram += need * w
+        remaining -= take * w
+        use_gram += take * w
+        lines.append({"size_id": r["size_id"], "label": r["label"], "weight_gram": w,
+                      "qty_now": r["qty"], "target_qty": r["target_qty"],
+                      "need": need, "suggest": take, "short": need - take})
+    lines.sort(key=lambda x: -x["weight_gram"])
+    return {
+        "balance_965_gram": round(balance_965_gram, 3),
+        "need_gram": round(need_gram, 3),
+        "suggest_gram": round(use_gram, 3),
+        "remaining_gram": round(max(0.0, balance_965_gram) - use_gram, 3),
+        "short_gram": round(need_gram - use_gram, 3),
+        "lines": lines,
+    }

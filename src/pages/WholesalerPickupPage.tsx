@@ -20,6 +20,7 @@ import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
 import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import BookmarkAddOutlinedIcon from "@mui/icons-material/BookmarkAddOutlined";
 import CloseIcon from "@mui/icons-material/Close";
+import AutoFixHighIcon from "@mui/icons-material/AutoFixHigh";
 
 import { errText } from "../utils/errText";
 import { API_BASE, GOLD_BAHT_TO_GRAM_ORNAMENT } from "../config";
@@ -460,6 +461,37 @@ export default function WholesalerPickupPage() {
     </Box>
   );
 
+  // ───── ⚡ คำนวณแท่งที่ควรรับคืน ให้สต๊อกครบเป้าหมาย ─────
+  type RefillLine = { size_id: number; label: string; need: number; suggest: number; short: number };
+  type Refill = { balance_965_gram: number; need_gram: number; suggest_gram: number;
+                  remaining_gram: number; short_gram: number; lines: RefillLine[] };
+  const [refill, setRefill] = useState<Refill | null>(null);
+  const [refillLoading, setRefillLoading] = useState(false);
+  useEffect(() => { setRefill(null); }, [form.wholesaler_id]);
+  const runRefill = async () => {
+    if (!form.wholesaler_id) { notify("เลือกร้านส่งก่อน", "error"); return; }
+    setRefillLoading(true);
+    try {
+      const r = await fetch(`${API_BASE}/wholesaler-pickup/suggest-refill?wholesaler_id=${form.wholesaler_id}`);
+      const j = await r.json();
+      if (!r.ok) throw new Error(errText(j?.detail, "คำนวณไม่สำเร็จ"));
+      const data = j as Refill;
+      setRefill(data);
+      if (data.lines.length === 0) {
+        notify("ยังไม่ได้ตั้งยอดเป้าหมาย หรือทุกขนาดครบเป้าหมายแล้ว", "info");
+        return;
+      }
+      const counts: Record<number, number> = {};
+      data.lines.forEach(l => { if (l.suggest > 0) counts[l.size_id] = l.suggest; });
+      setRecvBars(prev => ({ ...prev, counts }));
+      if (data.lines.some(l => l.suggest > 0 && !commonIds.includes(l.size_id))) setRecvBarsExpanded(true);
+    } catch (e) {
+      notify((e as Error).message, "error");
+    } finally {
+      setRefillLoading(false);
+    }
+  };
+
   // ───── accordion open/closed state ─────
   const hasReceiveContent = ornGram > 0 || parseFloat(form.weight_baht) > 0 || toApiLines(recvBars).length > 0;
   const [accExpanded, setAccExpanded] = useState<boolean>(hasReceiveContent);
@@ -883,6 +915,47 @@ export default function WholesalerPickupPage() {
                       </Grid>
                       <Grid item xs={12}>
                         <DividerText>แท่ง 96.5% ที่ได้กลับ (เข้าตู้)</DividerText>
+                        <Box sx={{ mb: 1.5 }}>
+                          <Button fullWidth variant="outlined" onClick={runRefill}
+                            disabled={refillLoading || !form.wholesaler_id}
+                            startIcon={refillLoading ? <CircularProgress size={16} /> : <AutoFixHighIcon />}
+                            sx={{ borderRadius: '10px', borderColor: G.brass, color: G.brassLight,
+                              fontFamily: KANIT, fontWeight: 500, py: 1,
+                              '&:hover': { borderColor: G.brassLight, bgcolor: G.brassBg } }}>
+                            คำนวณเติมสต๊อกอัตโนมัติ
+                          </Button>
+                          {!form.wholesaler_id && (
+                            <Typography sx={{ fontSize: 11.5, color: G.textMuted, mt: 0.5, textAlign: 'center' }}>
+                              เลือกร้านส่งก่อน ระบบจะคิดจากทองที่ฝากร้านนั้นไว้
+                            </Typography>
+                          )}
+                          {refill && refill.lines.length > 0 && (
+                            <Box sx={{ mt: 1.25, p: 1.5, borderRadius: '10px', bgcolor: G.paper2,
+                              borderLeft: `4px solid ${refill.short_gram > 0.001 ? G.warning : G.success}` }}>
+                              <Typography sx={{ fontSize: 12.5, color: G.text, fontWeight: 600, mb: 0.75 }}>
+                                {refill.short_gram > 0.001
+                                  ? `ทองฝากไม่พอ ยังขาดอีก ${refill.short_gram.toFixed(2)} ก.`
+                                  : 'ทองฝากพอ เติมครบเป้าหมายทุกขนาด'}
+                              </Typography>
+                              <Box sx={{ display: 'grid', gridTemplateColumns: 'auto 1fr auto', columnGap: 1.5, rowGap: 0.25,
+                                fontSize: 12.5, fontFamily: MONO }}>
+                                {refill.lines.map(l => (
+                                  <Box key={l.size_id} sx={{ display: 'contents' }}>
+                                    <Box sx={{ fontFamily: SARABUN, color: G.textSub }}>{l.label}</Box>
+                                    <Box sx={{ color: G.textMuted, fontFamily: SARABUN }}>ขาด {l.need}</Box>
+                                    <Box sx={{ textAlign: 'right', color: l.short > 0 ? G.warning : G.success, fontWeight: 600 }}>
+                                      หยิบ {l.suggest}{l.short > 0 ? ` (ขาด ${l.short})` : ''}
+                                    </Box>
+                                  </Box>
+                                ))}
+                              </Box>
+                              <Typography sx={{ fontSize: 11.5, color: G.textMuted, mt: 0.75 }}>
+                                ทองฝาก {refill.balance_965_gram.toFixed(2)} ก. · ใช้ {refill.suggest_gram.toFixed(2)} ก.
+                                · เหลือ {refill.remaining_gram.toFixed(2)} ก. — แก้จำนวนด้านล่างได้ก่อนบันทึก
+                              </Typography>
+                            </Box>
+                          )}
+                        </Box>
                         <Box sx={makeBarGridCollapseSx(recvBarsExpanded)}>
                           <BarLinesEditor sizes={sizes} value={recvBars} onChange={setRecvBars} allowOther={false} />
                         </Box>

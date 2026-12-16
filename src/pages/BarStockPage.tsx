@@ -10,6 +10,10 @@ import {
 } from "@mui/material";
 import FactCheckIcon from "@mui/icons-material/FactCheck";
 import TuneIcon from "@mui/icons-material/Tune";
+import HistoryIcon from "@mui/icons-material/History";
+import SwapHorizIcon from "@mui/icons-material/SwapHoriz";
+import EventOutlinedIcon from "@mui/icons-material/EventOutlined";
+import { CountHistoryDialog, RecastDialog, SnapshotDialog } from "../components/barStock/BarStockTools";
 import dayjs from "dayjs";
 import utc from "dayjs/plugin/utc";
 import { API_BASE } from "../config";
@@ -160,6 +164,8 @@ export default function BarStockPage() {
   const [levelsLoading, setLevelsLoading] = useState(false);
   const [levelsSaving, setLevelsSaving] = useState(false);
   const [hasPrevSnapshot, setHasPrevSnapshot] = useState(false);
+  // 🧰 เครื่องมือ: ประวัติการนับ / แปลงแท่ง / สต๊อกย้อนหลัง
+  const [tool, setTool] = useState<"history" | "recast" | "snapshot" | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -614,6 +620,26 @@ export default function BarStockPage() {
         </Stack>
       </Stack>
 
+      {!counting && (
+        <Box sx={{ display: "grid", gridTemplateColumns: { xs: "repeat(3, minmax(0,1fr))", sm: "repeat(3, max-content)" },
+          gap: 1, mt: -2, mb: 2.5 }}>
+          {([
+            { k: "history" as const, label: "ประวัติการนับ", Icon: HistoryIcon },
+            { k: "recast" as const, label: "แปลงขนาดแท่ง", Icon: SwapHorizIcon },
+            { k: "snapshot" as const, label: "สต๊อกย้อนหลัง", Icon: EventOutlinedIcon },
+          ]).map(({ k, label, Icon }) => (
+            <Button key={k} size="small" variant="outlined" onClick={() => setTool(k)} disabled={!stock}
+              startIcon={isMobile ? undefined : <Icon fontSize="small" />}
+              sx={{ borderRadius: "999px", borderColor: G.border, color: G.textSub, px: { xs: 0.5, sm: 1.75 },
+                fontSize: { xs: 12, sm: 13 }, whiteSpace: "nowrap", flexDirection: { xs: "column", sm: "row" }, py: { xs: 0.75, sm: 0.5 },
+                "&:hover": { borderColor: G.accent, color: G.accent } }}>
+              {isMobile && <Icon sx={{ fontSize: 18, mb: 0.25 }} />}
+              {label}
+            </Button>
+          ))}
+        </Box>
+      )}
+
       {stock && !stock.has_opening && (
         <Box sx={{
           mb: 2,
@@ -931,6 +957,11 @@ export default function BarStockPage() {
           </Stack>
         </DialogActions>
       </Dialog>
+
+      <CountHistoryDialog open={tool === "history"} onClose={() => setTool(null)} />
+      <RecastDialog open={tool === "recast"} onClose={() => setTool(null)} sizes={stock?.sizes ?? []}
+        onDone={(msg) => { setToast({ msg, sev: "success" }); load(); }} />
+      <SnapshotDialog open={tool === "snapshot"} onClose={() => setTool(null)} current={stock?.sizes ?? []} />
 
       <Snackbar open={!!toast} autoHideDuration={4000} onClose={() => setToast(null)}
         anchorOrigin={{ vertical: "bottom", horizontal: "center" }}>
