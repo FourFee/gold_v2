@@ -155,6 +155,7 @@ export default function Dashboard() {
       }
     }
     load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [period, selectedDate, selectedMonth, selectedYear]);
 
   const calc = useMemo<CalcResult | null>(() => {

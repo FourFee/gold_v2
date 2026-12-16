@@ -111,6 +111,7 @@ export default function AllGoldTransactionsPage() {
         });
       })
       .catch(() => notify("ไม่สามารถโหลดข้อมูลได้", "error"));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) =>

@@ -69,6 +69,7 @@ export default function BarGoldPage() {
   const amountNum = parseFloat(form.amount);
   const overThreshold = isOverAmlThreshold(amountNum);
 
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { setForm(prev => ({ ...prev, date: "" })); }, []);
 
   useEffect(() => {
