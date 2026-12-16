@@ -29,6 +29,15 @@ const drawerWidth = 260;
 const MONO  = '"JetBrains Mono", ui-monospace, monospace';
 const SERIF = '"Fraunces", serif';
 
+// 📦 หน้ากลุ่มสต๊อก — ใน sidebar เหลือเมนูเดียว แล้วสลับหน้าด้วยแถบ switch ด้านบน
+const STOCK_GROUP = [
+  { label: 'สต๊อกทองแท่ง',      short: 'สต๊อก',     path: '/bar-stock',         Icon: Inventory2OutlinedIcon },
+  { label: 'ค้างส่งทองลูกค้า',   short: 'ค้างส่ง',    path: '/bar-pending',       Icon: PendingActionsOutlinedIcon },
+  { label: 'พอร์ตทองบนเว็บ',    short: 'พอร์ตเว็บ',  path: '/web-port',          Icon: PublicOutlinedIcon },
+  { label: 'หยิบทองจากร้านส่ง', short: 'ร้านส่ง',    path: '/wholesaler-pickup', Icon: LocalShippingOutlinedIcon },
+];
+const STOCK_PATHS = STOCK_GROUP.map(s => s.path);
+
 const NAV = [
   {
     section: 'หน้าหลัก',
@@ -43,10 +52,7 @@ const NAV = [
       { label: 'ทองรูปพรรณ',       path: '/ornament',                Icon: DiamondOutlinedIcon     },
       { label: 'ธุรกรรมทองทั้งหมด', path: '/all-transactions-create', Icon: ReceiptLongOutlinedIcon },
       { label: 'จำนำทอง',           path: '/pawn',                    Icon: HandshakeOutlinedIcon   },
-      { label: 'สต๊อกทองแท่ง',      path: '/bar-stock',               Icon: Inventory2OutlinedIcon  },
-      { label: 'ค้างส่งทองลูกค้า',   path: '/bar-pending',             Icon: PendingActionsOutlinedIcon },
-      { label: 'พอร์ตทองบนเว็บ',    path: '/web-port',                Icon: PublicOutlinedIcon },
-      { label: 'หยิบทองจากร้านส่ง', path: '/wholesaler-pickup',       Icon: LocalShippingOutlinedIcon },
+      { label: 'สต๊อก & ร้านส่ง',    path: '/bar-stock',               Icon: Inventory2OutlinedIcon, group: STOCK_PATHS },
     ],
   },
   {
@@ -104,6 +110,44 @@ function SectionLabel({ label, G }: { label: string; G: ReturnType<typeof makeG>
   );
 }
 
+/** แถบ switch แบบ pill ด้านบนของหน้ากลุ่มสต๊อก (ตาม mockup) */
+function StockSwitcher({ pathname, G }: { pathname: string; G: ReturnType<typeof makeG> }) {
+  const theme = useTheme();
+  return (
+    <Box sx={{
+      position: 'sticky', top: 56, zIndex: theme.zIndex.appBar - 1,
+      display: 'flex', gap: 1, alignItems: 'center',
+      px: { xs: 1.5, sm: 3, md: 4 }, py: 1.25,
+      bgcolor: alpha(G.bg, 0.88), backdropFilter: 'blur(14px)',
+      borderBottom: `1px solid ${G.border}`,
+      overflowX: 'auto', whiteSpace: 'nowrap', scrollbarWidth: 'none',
+      '&::-webkit-scrollbar': { display: 'none' },
+    }}>
+      {STOCK_GROUP.map(({ label, short, path, Icon }) => {
+        const active = pathname === path;
+        return (
+          <Box key={path} component={Link} to={path}
+            sx={{
+              display: 'inline-flex', alignItems: 'center', gap: 0.75, flexShrink: 0,
+              px: { xs: 1.5, sm: 2.25 }, py: 0.875, borderRadius: 999,
+              fontFamily: '"Kanit", "Sarabun", sans-serif', fontSize: { xs: 12.5, sm: 13.5 },
+              fontWeight: active ? 500 : 400, textDecoration: 'none', transition: 'all .18s ease',
+              border: `1px solid ${active ? theme.palette.primary.main : G.border}`,
+              bgcolor: active ? theme.palette.primary.main : 'transparent',
+              color: active ? theme.palette.primary.contrastText : G.textMuted,
+              boxShadow: active ? `0 8px 24px -14px ${alpha(theme.palette.primary.main, 0.7)}` : 'none',
+              '&:hover': active ? {} : { color: G.text, borderColor: G.borderStrong },
+            }}>
+            <Icon sx={{ fontSize: 16 }} />
+            <Box component="span" sx={{ display: { xs: 'none', sm: 'inline' } }}>{label}</Box>
+            <Box component="span" sx={{ display: { xs: 'inline', sm: 'none' } }}>{short}</Box>
+          </Box>
+        );
+      })}
+    </Box>
+  );
+}
+
 export default function MainLayout() {
   const theme = useTheme();
   const G = makeG(theme);
@@ -137,7 +181,8 @@ export default function MainLayout() {
                 label={item.label}
                 path={item.path}
                 Icon={item.Icon}
-                active={item.path === '/' ? location.pathname === '/' : location.pathname.startsWith(item.path)}
+                active={item.group ? item.group.includes(location.pathname)
+                  : item.path === '/' ? location.pathname === '/' : location.pathname.startsWith(item.path)}
                 G={G}
               />
             ))}
@@ -173,7 +218,7 @@ export default function MainLayout() {
               sx={{ color: G.textSub, display: { md: 'none' } }}>
               <MenuIcon />
             </IconButton>
-            <Typography sx={{ fontFamily: SERIF, fontSize: 17, fontWeight: 600, color: G.accent, display: { xs: 'block', md: 'none' } }}>
+            <Typography sx={{ fontFamily: SERIF, fontSize: 17, fontWeight: 600, color: G.accent, display: { xs: 'block', md: 'none' }, whiteSpace: 'nowrap', flexShrink: 0 }}>
               ห้างทอง
             </Typography>
           </Box>
@@ -212,6 +257,7 @@ export default function MainLayout() {
         minWidth: 0, overflowX: 'hidden',
         width: { xs: '100%', md: `calc(100% - ${drawerWidth}px)` } }}>
         <Toolbar sx={{ minHeight: '56px !important' }} />
+        {STOCK_PATHS.includes(location.pathname) && <StockSwitcher pathname={location.pathname} G={G} />}
         <Outlet />
       </Box>
     </Box>

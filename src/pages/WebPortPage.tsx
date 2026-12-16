@@ -364,7 +364,7 @@ export default function WebPortPage() {
                       </Stack>
                     )}
                     {type === "melt" && og > 0 && w > 0 && (
-                      <Box sx={{ p: 1.5, borderRadius: "10px", bgcolor: G.brassLight, border: `1px solid ${G.brassBorder}` }}>
+                      <Box sx={{ p: 1.5, borderRadius: "10px", bgcolor: G.brassBg, border: `1px solid ${G.brassBorder}` }}>
                         <Typography sx={{ fontSize: 13, color: G.textSub }}>
                           ได้คืน <b style={{ fontFamily: MONO }}>{fmt((w / og) * 100)}%</b> ของน้ำหนักรูปพรรณ
                           · <b style={{ fontFamily: MONO }}>{fmt((w / (og * 0.965)) * 100)}%</b> ของเนื้อทอง 96.5%

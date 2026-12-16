@@ -910,31 +910,44 @@ export default function WholesalerPickupPage() {
               {/* ── เทียบเนื้อทอง ── */}
               {(given965 > 0 || received965 > 0 || (form.wholesaler_id != null && deposits[form.wholesaler_id])) && (
                 <Grid item xs={12}>
-                  <Box sx={{ p: 2, borderRadius: '12px', bgcolor: G.brassLight, border: `1px solid ${G.brassBorder}` }}>
-                    <Typography sx={{ ...labelSx, mb: 1 }}>ทองฝากที่ร้านส่ง (เทียบกรัม 96.5%)</Typography>
+                  <Box sx={{
+                    p: { xs: 1.75, sm: 2.25 }, borderRadius: '12px',
+                    bgcolor: G.paper2, border: `1px solid ${alpha(G.brass, 0.35)}`,
+                    borderLeft: `4px solid ${G.brass}`,
+                  }}>
+                    <Typography sx={{ fontSize: 13.5, fontWeight: 600, color: G.brassLight, mb: 1.5 }}>
+                      ทองฝากที่ร้านส่ง <Box component="span" sx={{ color: G.textMuted, fontWeight: 400, fontSize: 12 }}>· เทียบกรัม 96.5%</Box>
+                    </Typography>
                     {(() => {
                       const before = form.wholesaler_id != null ? (deposits[form.wholesaler_id] || 0) : 0;
                       const after = before + given965 - received965;
+                      const afterColor = Math.abs(after) < 0.5 ? G.success : after < 0 ? G.danger : G.warning;
                       return (
-                        <Grid container spacing={1}>
+                        <Grid container spacing={1.5}>
                           {[
-                            { l: 'ฝากค้างอยู่เดิม', v: before, c: G.textSub },
+                            { l: 'ฝากค้างอยู่เดิม', v: before, c: G.text },
                             { l: '+ ฝาก/จ่ายไป', v: given965, c: G.text },
                             { l: '− หยิบกลับ', v: received965, c: G.text },
-                            { l: 'คงเหลือหลังบันทึก', v: after,
-                              c: Math.abs(after) < 0.5 ? G.success : after < 0 ? G.danger : G.accent },
                           ].map(x => (
-                            <Grid item xs={6} sm={3} key={x.l}>
-                              <Typography sx={{ fontSize: 12, color: G.textMuted }}>{x.l}</Typography>
-                              <Typography sx={{ fontFamily: MONO, fontWeight: 700, fontSize: 17, color: x.c }}>
+                            <Grid item xs={4} sm={3} key={x.l}>
+                              <Typography sx={{ fontSize: 11.5, color: G.textMuted }}>{x.l}</Typography>
+                              <Typography sx={{ fontFamily: MONO, fontWeight: 600, fontSize: 16, color: x.c }}>
                                 {x.v.toFixed(2)}
                               </Typography>
                             </Grid>
                           ))}
+                          <Grid item xs={12} sm={3}>
+                            <Box sx={{ px: 1.25, py: 0.75, borderRadius: '8px', bgcolor: alpha(afterColor, 0.12), border: `1px solid ${alpha(afterColor, 0.4)}` }}>
+                              <Typography sx={{ fontSize: 11.5, color: afterColor, fontWeight: 600 }}>คงเหลือหลังบันทึก</Typography>
+                              <Typography sx={{ fontFamily: MONO, fontWeight: 700, fontSize: 18, color: afterColor }}>
+                                {after.toFixed(2)} <Box component="span" sx={{ fontSize: 11, fontWeight: 400 }}>ก.</Box>
+                              </Typography>
+                            </Box>
+                          </Grid>
                         </Grid>
                       );
                     })()}
-                    <Typography sx={{ fontSize: 12, color: G.textMuted, mt: 1 }}>
+                    <Typography sx={{ fontSize: 12, color: G.textMuted, mt: 1.25 }}>
                       คงเหลือ = ทองที่ร้านส่งยังติดเราอยู่ หยิบรอบหน้าได้ · ติดลบ = หยิบเกินที่ฝาก
                     </Typography>
                   </Box>
