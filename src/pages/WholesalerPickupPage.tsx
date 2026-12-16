@@ -2,6 +2,7 @@
 import { useState, useEffect, useCallback, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import dayjs from "dayjs";
+import buddhistEra from "dayjs/plugin/buddhistEra";
 import "dayjs/locale/th";
 import {
   Box, TextField, Typography, Paper, Button, Stack, Grid, alpha,
@@ -28,6 +29,7 @@ import { makeG } from "../utils/dashboardTokens";
 import { Wholesaler } from "../types";
 import type { DepositAging, AgingBucket } from "../types/barStock";
 import BarLinesEditor, { emptySelection, selectionTotals, toApiLines, useBarSizes, type BarSelection, type BarSize } from "../components/BarLinesEditor";
+dayjs.extend(buddhistEra);
 
 const KANIT = '"Kanit","Sarabun",system-ui,sans-serif';
 const SARABUN = '"Sarabun",system-ui,sans-serif';
