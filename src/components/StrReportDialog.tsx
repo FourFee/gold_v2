@@ -100,7 +100,7 @@ export default function StrReportDialog({ open, onClose, tx, existing, initialEx
 
   return (
     <Dialog open={open} onClose={busy ? undefined : onClose} maxWidth="md" fullWidth
-      PaperProps={{ sx: { borderRadius: 3, bgcolor: G.paper, border: `1px solid ${G.border}` } }}>
+      PaperProps={{ sx: { borderRadius: '14px', bgcolor: G.paper, border: `1px solid ${G.border}` } }}>
       <DialogTitle sx={{ color: G.text, fontWeight: 600, pb: 1 }}>
         รายงานธุรกรรมที่มีเหตุอันควรสงสัย (ปปง.1-05-10)
         <Typography sx={{ fontSize: 12.5, color: G.textMuted, mt: 0.5 }}>

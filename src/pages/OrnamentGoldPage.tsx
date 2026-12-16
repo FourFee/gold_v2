@@ -160,7 +160,7 @@ export default function OrnamentGoldPage() {
   return (
     <Box sx={{ bgcolor: G.bg, minHeight: '100vh', p: { xs: 1.5, sm: 3, md: 4 } }}>
       <Paper elevation={0} sx={{
-        p: { xs: 2.5, sm: 3.5 }, borderRadius: 3, maxWidth: 820, mx: 'auto',
+        p: { xs: 2.5, sm: 3.5 }, borderRadius: '14px', maxWidth: 820, mx: 'auto',
         bgcolor: G.paper, border: `1px solid ${G.border}`,
         boxShadow: '0 1px 0 rgba(27,23,19,.04),0 8px 24px -14px rgba(27,23,19,.14)',
       }}>

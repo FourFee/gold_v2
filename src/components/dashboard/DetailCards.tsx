@@ -94,7 +94,7 @@ export default function DetailCards({ summary, isLoading }: Props) {
   const paperSx = {
     border: `1px solid ${G.border}`,
     bgcolor: G.paper,
-    borderRadius: 3,
+    borderRadius: '14px',
     boxShadow: '0 1px 0 rgba(27,23,19,.04),0 8px 24px -14px rgba(27,23,19,.14)',
     overflow: 'hidden',
     mb: 2,
@@ -102,8 +102,8 @@ export default function DetailCards({ summary, isLoading }: Props) {
 
   if (isLoading) return (
     <Box>
-      <Skeleton variant="rectangular" height={200} sx={{ borderRadius: 3, mb: 2 }} />
-      <Skeleton variant="rectangular" height={130} sx={{ borderRadius: 3 }} />
+      <Skeleton variant="rectangular" height={200} sx={{ borderRadius: '14px', mb: 2 }} />
+      <Skeleton variant="rectangular" height={130} sx={{ borderRadius: '14px' }} />
     </Box>
   );
 

@@ -49,7 +49,7 @@ export default function TransactionChart({ chartData, chartView, setChartView, p
   const chartSx = { "& .MuiChartsAxis-tickLabel": { fontSize: "0.72rem", fill: G.textMuted, fontFamily: MONO } };
 
   const paperSx = {
-    border: `1px solid ${G.border}`, bgcolor: G.paper, borderRadius: 3,
+    border: `1px solid ${G.border}`, bgcolor: G.paper, borderRadius: '14px',
     boxShadow: '0 1px 0 rgba(27,23,19,.04),0 8px 24px -14px rgba(27,23,19,.14)',
     overflow: 'hidden', mb: 2,
   };
@@ -100,7 +100,7 @@ export default function TransactionChart({ chartData, chartView, setChartView, p
           </Box>
 
           {isLoading ? (
-            <Skeleton variant="rectangular" height={280} sx={{ borderRadius: 2 }} />
+            <Skeleton variant="rectangular" height={280} sx={{ borderRadius: '10px' }} />
           ) : chartData.length === 0 ? (
             <Box sx={{ height: 280, display: "flex", alignItems: "center", justifyContent: "center" }}>
               <Typography sx={{ color: G.textMuted }}>ไม่มีข้อมูลในช่วงเวลานี้</Typography>
@@ -151,7 +151,7 @@ export default function TransactionChart({ chartData, chartView, setChartView, p
           </Box>
 
           {isLoading ? (
-            <Skeleton variant="rectangular" height={280} sx={{ borderRadius: 2 }} />
+            <Skeleton variant="rectangular" height={280} sx={{ borderRadius: '10px' }} />
           ) : chartData.length === 0 ? (
             <Box sx={{ height: 280, display: "flex", alignItems: "center", justifyContent: "center" }}>
               <Typography sx={{ color: G.textMuted }}>ไม่มีข้อมูลในช่วงเวลานี้</Typography>
@@ -195,7 +195,7 @@ export default function TransactionChart({ chartData, chartView, setChartView, p
           </Box>
 
           {isLoading ? (
-            <Skeleton variant="rectangular" height={240} sx={{ borderRadius: 2 }} />
+            <Skeleton variant="rectangular" height={240} sx={{ borderRadius: '10px' }} />
           ) : chartData.length === 0 ? emptyBox : chartView === "bar" ? (
             <BarChart
               dataset={chartData} height={240} margin={CHART_MARGIN} yAxis={Y_AXIS}
@@ -239,7 +239,7 @@ export default function TransactionChart({ chartData, chartView, setChartView, p
           </Box>
 
           {isLoading ? (
-            <Skeleton variant="rectangular" height={240} sx={{ borderRadius: 2 }} />
+            <Skeleton variant="rectangular" height={240} sx={{ borderRadius: '10px' }} />
           ) : chartData.length === 0 ? emptyBox : chartView === "bar" ? (
             <BarChart
               dataset={chartData} height={240} margin={CHART_MARGIN} yAxis={Y_AXIS}
@@ -277,7 +277,7 @@ export default function TransactionChart({ chartData, chartView, setChartView, p
           </Box>
 
           {isLoading ? (
-            <Skeleton variant="rectangular" height={240} sx={{ borderRadius: 2 }} />
+            <Skeleton variant="rectangular" height={240} sx={{ borderRadius: '10px' }} />
           ) : chartData.length === 0 ? emptyBox : chartView === "bar" ? (
             <BarChart
               dataset={chartData} height={240} margin={CHART_MARGIN} yAxis={Y_AXIS}

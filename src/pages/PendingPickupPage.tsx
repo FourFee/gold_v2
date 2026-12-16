@@ -134,7 +134,7 @@ export default function PendingPickupPage() {
     load();
   };
 
-  const paperSx = { borderRadius: 3, bgcolor: G.paper, border: `1px solid ${G.border}`, boxShadow: "0 1px 0 rgba(27,23,19,.04),0 8px 24px -14px rgba(27,23,19,.14)" };
+  const paperSx = { borderRadius: '14px', bgcolor: G.paper, border: `1px solid ${G.border}`, boxShadow: "0 1px 0 rgba(27,23,19,.04),0 8px 24px -14px rgba(27,23,19,.14)" };
   const deliverShort = deliver ? shortBy(deliver) : [];
 
   return (

@@ -226,7 +226,7 @@ export default function OrnamentGoldList() {
     setForm(f => ({ ...f, [e.target.name]: e.target.value }));
 
   const paperSx = {
-    border: `1px solid ${G.border}`, bgcolor: G.paper, borderRadius: 3,
+    border: `1px solid ${G.border}`, bgcolor: G.paper, borderRadius: '14px',
     boxShadow: '0 1px 0 rgba(27,23,19,.04),0 8px 24px -14px rgba(27,23,19,.14)', overflow: 'hidden',
   };
   const thSx = {
@@ -240,10 +240,10 @@ export default function OrnamentGoldList() {
       <Skeleton width={200} height={40} sx={{ mb: 1 }} />
       <Skeleton width={150} height={20} sx={{ mb: 3 }} />
       <Grid container spacing={2} sx={{ mb: 3 }}>
-        {[0,1].map(i => <Grid item xs={6} key={i}><Skeleton variant="rectangular" height={110} sx={{ borderRadius: 3 }} /></Grid>)}
+        {[0,1].map(i => <Grid item xs={6} key={i}><Skeleton variant="rectangular" height={110} sx={{ borderRadius: '14px' }} /></Grid>)}
       </Grid>
-      <Skeleton variant="rectangular" height={56} sx={{ borderRadius: 3, mb: 2 }} />
-      <Skeleton variant="rectangular" height={380} sx={{ borderRadius: 3 }} />
+      <Skeleton variant="rectangular" height={56} sx={{ borderRadius: '14px', mb: 2 }} />
+      <Skeleton variant="rectangular" height={380} sx={{ borderRadius: '14px' }} />
     </Box>
   );
 
@@ -624,7 +624,7 @@ export default function OrnamentGoldList() {
         <Alert severity={snackbar.severity} onClose={handleClose}>{snackbar.message}</Alert>
       </Snackbar>
 
-      <Dialog open={confirmOpen} PaperProps={{ sx: { borderRadius: 3, bgcolor: G.paper, border: `1px solid ${G.border}` } }}>
+      <Dialog open={confirmOpen} PaperProps={{ sx: { borderRadius: '14px', bgcolor: G.paper, border: `1px solid ${G.border}` } }}>
         <DialogTitle sx={{ color: G.text, fontWeight: 600 }}>ยืนยันการลบ</DialogTitle>
         <DialogContent><Typography sx={{ color: G.textSub }}>คุณต้องการลบรายการนี้หรือไม่?</Typography></DialogContent>
         <DialogActions sx={{ px: 3, pb: 2, gap: 1 }}>

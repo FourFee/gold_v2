@@ -668,7 +668,7 @@ export default function BarStockPage() {
               {stock?.sizes.map(renderMobileCard)}
               {stock && (
                 <Paper elevation={0} sx={{
-                  borderRadius: 2, p: 1.5, mt: 1,
+                  borderRadius: '10px', p: 1.5, mt: 1,
                   bgcolor: G.brassBg, border: `1px solid ${G.borderStrong}`,
                 }}>
                   <Stack direction="row" justifyContent="space-between" alignItems="center">
@@ -794,7 +794,7 @@ export default function BarStockPage() {
 
       {/* ─────────────── Levels Dialog ─────────────── */}
       <Dialog open={levelsOpen} onClose={() => (levelsSaving ? null : setLevelsOpen(false))} fullWidth maxWidth="sm"
-        PaperProps={{ sx: { borderRadius: 3, bgcolor: G.paper, border: `1px solid ${G.border}` } }}>
+        PaperProps={{ sx: { borderRadius: '14px', bgcolor: G.paper, border: `1px solid ${G.border}` } }}>
         <DialogTitle sx={{ color: G.text, fontWeight: 600, pb: 1 }}>
           ตั้งค่ายอดขั้นต่ำ / เป้าหมาย (ต่อขนาด)
           <Typography component="div" sx={{ fontSize: 12, color: G.textMuted, fontWeight: 400, mt: 0.5 }}>

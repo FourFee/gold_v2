@@ -93,7 +93,7 @@ export default function AuditLogPage() {
   const displayed = filtered.slice(page * rowsPerPage, page * rowsPerPage + rowsPerPage);
 
   const paperSx = {
-    border: `1px solid ${G.border}`, bgcolor: G.paper, borderRadius: 3,
+    border: `1px solid ${G.border}`, bgcolor: G.paper, borderRadius: '14px',
     boxShadow: '0 1px 0 rgba(27,23,19,.04),0 8px 24px -14px rgba(27,23,19,.14)', overflow: 'hidden',
   };
   const thSx = {
@@ -111,8 +111,8 @@ export default function AuditLogPage() {
     <Box sx={{ p: { xs: 2, md: 4 }, bgcolor: G.bg, minHeight: '100vh' }}>
       <Skeleton width={240} height={40} sx={{ mb: 1 }} />
       <Skeleton width={180} height={20} sx={{ mb: 3 }} />
-      <Skeleton variant="rectangular" height={56} sx={{ borderRadius: 3, mb: 2 }} />
-      <Skeleton variant="rectangular" height={400} sx={{ borderRadius: 3 }} />
+      <Skeleton variant="rectangular" height={56} sx={{ borderRadius: '14px', mb: 2 }} />
+      <Skeleton variant="rectangular" height={400} sx={{ borderRadius: '14px' }} />
     </Box>
   );
 
@@ -254,7 +254,7 @@ export default function AuditLogPage() {
                           </Typography>
                           <Box component="pre" sx={{
                             fontFamily: MONO, fontSize: 11.5, color: G.textSub,
-                            bgcolor: G.paper, p: 2, borderRadius: 2, border: `1px solid ${G.border}`,
+                            bgcolor: G.paper, p: 2, borderRadius: '10px', border: `1px solid ${G.border}`,
                             overflow: 'auto', m: 0, maxHeight: 320,
                           }}>
                             {formatChanges(r.changes)}

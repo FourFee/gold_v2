@@ -184,7 +184,7 @@ export default function AllGoldTransactionsPage() {
     <LocalizationProvider dateAdapter={AdapterDayjs} adapterLocale="th">
     <Box sx={{ bgcolor: G.bg, minHeight: '100vh', p: { xs: 1.5, sm: 3, md: 4 } }}>
       <Paper elevation={0} sx={{
-        p: { xs: 2.5, sm: 3.5 }, borderRadius: 3, maxWidth: 820, mx: 'auto',
+        p: { xs: 2.5, sm: 3.5 }, borderRadius: '14px', maxWidth: 820, mx: 'auto',
         bgcolor: G.paper, border: `1px solid ${G.border}`,
         boxShadow: '0 1px 0 rgba(27,23,19,.04),0 8px 24px -14px rgba(27,23,19,.14)',
       }}>
@@ -218,7 +218,7 @@ export default function AllGoldTransactionsPage() {
           ))}
 
           <Grid item xs={12}>
-            <Box sx={{ p: 2, borderRadius: 2, bgcolor: alpha(G.accent, 0.06), border: `1px solid ${alpha(G.accent, 0.2)}` }}>
+            <Box sx={{ p: 2, borderRadius: '10px', bgcolor: alpha(G.accent, 0.06), border: `1px solid ${alpha(G.accent, 0.2)}` }}>
               <Typography sx={{ fontSize: 13, color: G.textSub }}>ผลรวม ซื้อเข้า + เปลี่ยน</Typography>
               <Typography sx={{ fontSize: 20, fontWeight: 700, color: G.accent, fontFamily: MONO }}>
                 {totalBuyInExchange} <Typography component="span" sx={{ fontSize: 13, color: G.textMuted }}>กรัม</Typography>

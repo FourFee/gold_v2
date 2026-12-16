@@ -188,7 +188,7 @@ export default function Dashboard() {
   const stockBaht  = barGoldStock ? barGoldStock.remaining_grams / GOLD_BAHT_TO_GRAM_BAR : 0;
 
   const cardSx = {
-    borderRadius: 3,
+    borderRadius: '14px',
     border: `1px solid ${G.border}`,
     boxShadow: '0 1px 0 rgba(27,23,19,.04),0 8px 24px -14px rgba(27,23,19,.14)',
     bgcolor: G.paper,
@@ -279,7 +279,7 @@ export default function Dashboard() {
                   onClose={() => setPickerAnchor(null)}
                   anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
                   transformOrigin={{ vertical: 'top', horizontal: 'center' }}
-                  slotProps={{ paper: { sx: { mt: 0.5, borderRadius: 3, border: `1px solid ${G.border}`, boxShadow: '0 8px 32px rgba(0,0,0,.12)' } } }}>
+                  slotProps={{ paper: { sx: { mt: 0.5, borderRadius: '14px', border: `1px solid ${G.border}`, boxShadow: '0 8px 32px rgba(0,0,0,.12)' } } }}>
                   <DateCalendar
                     views={period === 'month' ? ['year', 'month'] : ['year', 'month', 'day']}
                     openTo={period === 'month' ? 'month' : 'day'}
@@ -333,7 +333,7 @@ export default function Dashboard() {
         <Grid container spacing={2} sx={{ mb: 2.5 }}>
           {/* Profit card */}
           <Grid item xs={12}>
-            {isLoading ? <Skeleton variant="rectangular" height={180} sx={{ borderRadius: 3 }} /> : (
+            {isLoading ? <Skeleton variant="rectangular" height={180} sx={{ borderRadius: '14px' }} /> : (
               <Card sx={{ ...cardSx, height: '100%' }}>
                 <CardContent sx={{ p: { xs: 3, md: 3.5 } }}>
                   <Typography sx={{ color: G.textMuted, fontSize: 13, mb: 1 }}>

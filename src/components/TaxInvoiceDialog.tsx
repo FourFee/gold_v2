@@ -194,8 +194,8 @@ export default function TaxInvoiceDialog({ open, onClose, entity, bills, existin
     finally { setBusy(false); }
   };
 
-  const paperSx = { borderRadius: 3, bgcolor: G.paper, border: `1px solid ${G.border}` };
-  const sectionSx = { p: 1.75, borderRadius: 2, border: `1px solid ${G.border}`, bgcolor: G.surface };
+  const paperSx = { borderRadius: '14px', bgcolor: G.paper, border: `1px solid ${G.border}` };
+  const sectionSx = { p: 1.75, borderRadius: '10px', border: `1px solid ${G.border}`, bgcolor: G.surface };
   const head = (t: string) => <Typography sx={{ fontSize: 13, fontWeight: 600, color: G.textSub, mb: 1, mt: 1 }}>{t}</Typography>;
   const row = (lbl: string, value: string, strong = false) => (
     <Stack direction="row" justifyContent="space-between" sx={{ py: 0.4 }}>

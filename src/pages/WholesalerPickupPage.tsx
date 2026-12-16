@@ -1102,7 +1102,7 @@ export default function WholesalerPickupPage() {
 
       {/* Add wholesaler dialog */}
       <Dialog open={addOpen} onClose={() => setAddOpen(false)}
-        PaperProps={{ sx: { borderRadius: 3, bgcolor: G.paper, border: `1px solid ${G.border}`, minWidth: { xs: 280, sm: 380 } } }}>
+        PaperProps={{ sx: { borderRadius: '14px', bgcolor: G.paper, border: `1px solid ${G.border}`, minWidth: { xs: 280, sm: 380 } } }}>
         <DialogTitle sx={{ color: G.text, fontWeight: 600 }}>เพิ่มร้านส่งใหม่</DialogTitle>
         <DialogContent>
           <TextField fullWidth label="ชื่อร้าน" value={newWsName}
@@ -1125,7 +1125,7 @@ export default function WholesalerPickupPage() {
 
       {/* Manage wholesalers dialog */}
       <Dialog open={manageOpen} onClose={() => setManageOpen(false)} fullWidth maxWidth="xs"
-        PaperProps={{ sx: { borderRadius: 3, bgcolor: G.paper, border: `1px solid ${G.border}` } }}>
+        PaperProps={{ sx: { borderRadius: '14px', bgcolor: G.paper, border: `1px solid ${G.border}` } }}>
         <DialogTitle sx={{ color: G.text, fontWeight: 600 }}>จัดการร้านส่ง</DialogTitle>
         <DialogContent sx={{ p: 0 }}>
           {wholesalers.length === 0 ? (
@@ -1173,7 +1173,7 @@ export default function WholesalerPickupPage() {
 
       {/* Confirm delete dialog */}
       <Dialog open={confirmDeleteId !== null} onClose={() => setConfirmDeleteId(null)}
-        PaperProps={{ sx: { borderRadius: 3, bgcolor: G.paper, border: `1px solid ${G.border}` } }}>
+        PaperProps={{ sx: { borderRadius: '14px', bgcolor: G.paper, border: `1px solid ${G.border}` } }}>
         <DialogTitle sx={{ color: G.text, fontWeight: 600 }}>ยืนยันการลบ</DialogTitle>
         <DialogContent>
           <Typography sx={{ color: G.textSub }}>

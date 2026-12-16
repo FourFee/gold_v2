@@ -155,7 +155,7 @@ export default function GlobalSearch() {
           style={{ zIndex: 1500, width: anchorRef.current?.offsetWidth }}
         >
           <Paper sx={{
-            mt: 1, borderRadius: 3, border: `1px solid ${G.border}`,
+            mt: 1, borderRadius: '14px', border: `1px solid ${G.border}`,
             bgcolor: G.paper, maxHeight: 480, overflow: 'auto',
             boxShadow: '0 10px 40px -10px rgba(0,0,0,.25)',
           }}>

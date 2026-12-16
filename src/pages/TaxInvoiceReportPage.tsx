@@ -100,7 +100,7 @@ export default function TaxInvoiceReportPage() {
     w.document.close();
   };
 
-  const paperSx = { border: `1px solid ${G.border}`, bgcolor: G.paper, borderRadius: 3, boxShadow: "none" };
+  const paperSx = { border: `1px solid ${G.border}`, bgcolor: G.paper, borderRadius: '14px', boxShadow: "none" };
   const thSx = { fontSize: 12, fontWeight: 600, color: G.textMuted, bgcolor: alpha(G.accent, 0.04), borderColor: G.border, py: 1.25, px: 2, whiteSpace: "nowrap" as const };
   const years = Array.from({ length: 5 }, (_, i) => now.year() + 543 - i);
 

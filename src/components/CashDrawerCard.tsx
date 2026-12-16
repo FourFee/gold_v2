@@ -96,7 +96,7 @@ export default function CashDrawerCard({ period, selectedDate, selectedMonth, se
   }, [period, selectedDate, selectedMonth, selectedYear]);
 
   const paperSx = {
-    p: { xs: 2, sm: 3 }, borderRadius: 3, bgcolor: G.paper, border: `1px solid ${G.border}`,
+    p: { xs: 2, sm: 3 }, borderRadius: '14px', bgcolor: G.paper, border: `1px solid ${G.border}`,
     boxShadow: "0 1px 0 rgba(27,23,19,.04),0 8px 24px -14px rgba(27,23,19,.14)",
   };
 
@@ -107,7 +107,7 @@ export default function CashDrawerCard({ period, selectedDate, selectedMonth, se
       </Paper>
     );
   }
-  if (loading) return <Skeleton variant="rounded" height={260} sx={{ borderRadius: 3 }} />;
+  if (loading) return <Skeleton variant="rounded" height={260} sx={{ borderRadius: '14px' }} />;
   if (error || !data) {
     return <Paper elevation={0} sx={paperSx}><Typography sx={{ color: G.danger }}>❌ {error || "ไม่มีข้อมูลลิ้นชัก"}</Typography></Paper>;
   }
@@ -119,7 +119,7 @@ export default function CashDrawerCard({ period, selectedDate, selectedMonth, se
 
   const cellSx = { border: 0, py: 0.5, color: G.textSub, fontSize: 13 };
   const sideTable = (title: string, side: CashSide, labels: Record<string, string>, total: number, color: string) => (
-    <Box sx={{ p: 2, borderRadius: 2, height: "100%", border: `1px solid ${G.border}`, bgcolor: G.bg }}>
+    <Box sx={{ p: 2, borderRadius: '10px', height: "100%", border: `1px solid ${G.border}`, bgcolor: G.bg }}>
       <Typography sx={{ color, mb: 1, fontWeight: 700, fontSize: 14 }}>{title}</Typography>
       <Table size="small">
         <TableBody>
