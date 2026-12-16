@@ -406,6 +406,47 @@ export default function Dashboard() {
                       ));
                     })()}
                   </Box>
+
+                  {/* ยอดรวมซื้อเข้า / ขายออก (เว็บ + ลูกค้า) */}
+                  <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 1.5, mt: 2 }}>
+                    {(() => {
+                      const custBuy  = (summary?.bar_buy  || 0) / GOLD_BAHT_TO_GRAM_BAR;
+                      const custSell = (summary?.bar_sell || 0) / GOLD_BAHT_TO_GRAM_BAR;
+                      const webBuy   = summary?.web_buy_baht  || 0;
+                      const webSell  = summary?.web_sell_baht || 0;
+                      // ราคาเฉลี่ยถ่วงน้ำหนักตามจำนวนบาททอง
+                      const wavg = (a: number, pa: number, b: number, pb: number) => {
+                        const wa = pa > 0 ? a : 0, wb = pb > 0 ? b : 0;
+                        return wa + wb > 0 ? (wa * pa + wb * pb) / (wa + wb) : 0;
+                      };
+                      return [
+                        { label: 'ซื้อเข้ารวม', sub: 'ซื้อจากเว็บ + รับซื้อจากลูกค้า', val: webBuy + custBuy, color: G.success,
+                          avgPrice: wavg(webBuy, summary?.avg_web_buy_price_per_baht || 0, custBuy, summary?.avg_bar_buy_price_per_baht || 0) },
+                        { label: 'ขายออกรวม', sub: 'ขายให้ลูกค้า + ขายคืนเว็บ', val: custSell + webSell, color: G.danger,
+                          avgPrice: wavg(custSell, summary?.avg_bar_sell_price_per_baht || 0, webSell, summary?.avg_web_sell_price_per_baht || 0) },
+                      ].map(x => (
+                        <Box key={x.label} sx={{
+                          p: 1.75, borderRadius: '12px', bgcolor: alpha(x.color, 0.06),
+                          border: `1px solid ${alpha(x.color, 0.3)}`, borderLeft: `4px solid ${x.color}`,
+                          display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: 1.5,
+                        }}>
+                          <Box sx={{ minWidth: 0 }}>
+                            <Typography sx={{ fontSize: 13, fontWeight: 600, color: x.color, lineHeight: 1.3 }}>{x.label}</Typography>
+                            <Typography sx={{ fontSize: 11, color: G.textMuted, lineHeight: 1.3 }}>{x.sub}</Typography>
+                            <Typography sx={{ fontFamily: MONO, fontSize: 20, fontWeight: 600, color: G.text, lineHeight: 1.3, mt: 0.5 }}>
+                              {fmtD(x.val)} <Box component="span" sx={{ fontSize: 12, color: G.textMuted, fontWeight: 500 }}>บาท</Box>
+                            </Typography>
+                          </Box>
+                          <Box sx={{ textAlign: 'right', flexShrink: 0 }}>
+                            <Typography sx={{ fontSize: 11, color: G.textMuted }}>เฉลี่ย</Typography>
+                            <Typography sx={{ fontFamily: MONO, fontSize: 13, fontWeight: 600, color: x.color }}>
+                              {x.avgPrice > 0 ? <>฿{fmt(x.avgPrice)}<Box component="span" sx={{ color: G.textMuted, fontWeight: 400 }}>/บาท</Box></> : '—'}
+                            </Typography>
+                          </Box>
+                        </Box>
+                      ));
+                    })()}
+                  </Box>
                     </>);
                   })()}
                 </CardContent>
