@@ -111,17 +111,18 @@ export default function TaxInvoiceReportPage() {
           <Typography sx={{ fontSize: 22, fontWeight: 600, color: G.text }}>รายงานภาษีขาย</Typography>
           <Typography sx={{ fontSize: 13, color: G.textMuted }}>ใบกำกับภาษีที่ออกในเดือน เรียงตามเลขที่ · ใช้ประกอบการยื่น ภ.พ.30</Typography>
         </Box>
-        <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
+        <Box sx={{ display: "flex", alignItems: "center", gap: 1, flexWrap: "wrap", width: { xs: "100%", sm: "auto" } }}>
           <Button size="small" onClick={() => shift(-1)} sx={{ minWidth: 36, color: G.textSub }}><ChevronLeft /></Button>
-          <TextField select size="small" value={month} onChange={e => setMonth(Number(e.target.value))} sx={{ width: 140 }}>
+          <TextField select size="small" value={month} onChange={e => setMonth(Number(e.target.value))} sx={{ width: { xs: "auto", sm: 140 }, flex: { xs: 1, sm: "none" }, minWidth: 0 }}>
             {MONTHS.map((m, i) => <MenuItem key={m} value={i + 1}>{m}</MenuItem>)}
           </TextField>
-          <TextField select size="small" value={yearBe} onChange={e => setYearBe(Number(e.target.value))} sx={{ width: 100 }}>
+          <TextField select size="small" value={yearBe} onChange={e => setYearBe(Number(e.target.value))} sx={{ width: { xs: 88, sm: 100 } }}>
             {years.map(y => <MenuItem key={y} value={y}>{y}</MenuItem>)}
           </TextField>
           <Button size="small" onClick={() => shift(1)} sx={{ minWidth: 36, color: G.textSub }}><ChevronRight /></Button>
           <Button variant="contained" startIcon={<Print />} onClick={print} disabled={!data || data.rows.length === 0}
-            sx={{ ml: 1, bgcolor: G.accent, borderRadius: "10px", boxShadow: "none" }}>
+            sx={{ ml: { xs: 0, sm: 1 }, width: { xs: "100%", sm: "auto" }, minHeight: { xs: 44, sm: "auto" },
+              bgcolor: G.accent, borderRadius: "10px", boxShadow: "none" }}>
             พิมพ์รายงาน
           </Button>
         </Box>
@@ -135,9 +136,9 @@ export default function TaxInvoiceReportPage() {
           { label: "ภาษีขาย (VAT)", val: data ? `฿${money(data.vat_amount)}` : "-", sub: "ยอดที่ต้องนำส่ง (ก่อนหักภาษีซื้อ)", color: G.accent },
         ].map(c => (
           <Grid item xs={6} md={3} key={c.label}>
-            <Paper sx={{ ...paperSx, p: 2.25, height: "100%" }}>
+            <Paper sx={{ ...paperSx, p: { xs: 1.5, sm: 2.25 }, height: "100%" }}>
               <Typography sx={{ fontSize: 12.5, color: G.textMuted, fontWeight: 600 }}>{c.label}</Typography>
-              <Typography sx={{ fontFamily: MONO, fontSize: 22, fontWeight: 700, color: c.color, mt: 0.5 }}>
+              <Typography sx={{ fontFamily: MONO, fontSize: { xs: 16, sm: 22 }, fontWeight: 700, color: c.color, mt: 0.5, overflowWrap: "anywhere" }}>
                 {loading ? <Skeleton width={120} /> : c.val}
               </Typography>
               <Typography sx={{ fontSize: 12, color: G.textFaint, mt: 0.5 }}>{c.sub}</Typography>
