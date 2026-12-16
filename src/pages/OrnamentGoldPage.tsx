@@ -205,7 +205,25 @@ export default function OrnamentGoldPage() {
         </Box>
 
         <Grid container spacing={2.5}>
+          {/* ── ข้อมูลลูกค้า ── */}
+          <Grid item xs={12}>
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
+              <Typography sx={{ fontSize: 11, fontWeight: 700, color: G.textFaint, textTransform: 'uppercase', letterSpacing: '.1em', fontFamily: MONO, flexShrink: 0 }}>
+                ข้อมูลลูกค้า
+              </Typography>
+              <Box sx={{ flex: 1, height: '1px', bgcolor: G.border }} />
+            </Box>
+          </Grid>
           <CustomerForm values={form} onChange={handleChange} onReadCard={handleReadCard} onClear={handleClear} />
+          {/* ── รายละเอียดทอง ── */}
+          <Grid item xs={12}>
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, mt: 0.5 }}>
+              <Typography sx={{ fontSize: 11, fontWeight: 700, color: G.textFaint, textTransform: 'uppercase', letterSpacing: '.1em', fontFamily: MONO, flexShrink: 0 }}>
+                รายละเอียดทอง
+              </Typography>
+              <Box sx={{ flex: 1, height: '1px', bgcolor: G.border }} />
+            </Box>
+          </Grid>
           <Grid item xs={12} sm={6}>
             <TextField fullWidth label="น้ำหนักทอง (กรัม)" name="weight" value={form.weight}
               onChange={handleChange} type="number" inputProps={{ min: 0 }} sx={inputSx} />
