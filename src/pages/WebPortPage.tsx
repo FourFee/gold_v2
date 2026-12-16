@@ -10,7 +10,6 @@ import {
   ToggleButtonGroup, Tooltip, Typography,
 } from "@mui/material";
 import { useTheme } from "@mui/material/styles";
-import PublicOutlinedIcon from "@mui/icons-material/PublicOutlined";
 import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
 import ChevronRightIcon from "@mui/icons-material/ChevronRight";
 import dayjs from "dayjs";
@@ -20,6 +19,8 @@ import { makeG } from "../utils/dashboardTokens";
 import BarLinesEditor, {
   emptySelection, selectionTotals, toApiLines, useBarSizes, BarItem, BarSelection,
 } from "../components/BarLinesEditor";
+import { PageTitle } from "../components/ui/PageHeader";
+import MobileCardTable from "../components/ui/MobileCardTable";
 
 dayjs.extend(utc);
 
@@ -240,10 +241,10 @@ export default function WebPortPage() {
     <Box sx={{ maxWidth: 1300, mx: "auto" }}>
 
       {/* ── หัวข้อ ── */}
-      <Stack direction="row" alignItems="center" spacing={1} mb={2.5}>
-        <PublicOutlinedIcon sx={{ color: G.accent }} />
-        <Typography sx={{ fontSize: 18, fontWeight: 600, color: G.text }}>พอร์ตทองบนเว็บ</Typography>
-      </Stack>
+      <Box sx={{ mb: 2.5 }}>
+        <PageTitle title="พอร์ตทอง" accent="บนเว็บ" />
+        <Typography sx={{ fontSize: 13, color: G.textMuted, mt: 0.75 }}>ซื้อ/ขายทองบนเว็บ · เบิกแท่ง · หลอมเข้าพอร์ต</Typography>
+      </Box>
 
       {/* ── ยอดคงเหลือ: แถวบน = ทองของร้านอยู่ที่ไหน / แถวล่าง = ตู้ ค้างส่ง และสุทธิ ── */}
       <Grid container spacing={2} mb={3}>
@@ -414,10 +415,11 @@ export default function WebPortPage() {
             </ToggleButtonGroup>
           </Stack>
 
-          <Paper elevation={0} sx={{ ...paperSx, overflowX: "auto" }}>
+          <Paper elevation={0} sx={{ ...paperSx, overflow: "hidden" }}>
             {loading && rows.length === 0 ? (
               <Box p={4} textAlign="center"><CircularProgress /></Box>
             ) : (
+              <MobileCardTable>
               <Table size="small">
                 <TableHead>
                   <TableRow>
@@ -478,6 +480,7 @@ export default function WebPortPage() {
                   ))}
                 </TableBody>
               </Table>
+              </MobileCardTable>
             )}
           </Paper>
         </Grid>

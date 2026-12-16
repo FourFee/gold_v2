@@ -18,6 +18,8 @@ import { makeG } from "../utils/dashboardTokens";
 import { dateHaystack, buildSearchFilter } from "../utils/listFilter";
 import { AllGoldTransactionRecord } from "../types";
 import PeriodNavigator, { Period, isInPeriod } from "../components/PeriodNavigator";
+import { PageTitle } from "../components/ui/PageHeader";
+import MobileCardTable from "../components/ui/MobileCardTable";
 
 dayjs.extend(utc);
 
@@ -169,18 +171,12 @@ export default function AllGoldTransactionsList() {
       {/* Header */}
       <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 2, mb: 3 }}>
         <Box>
-          <Typography sx={{
-            fontSize: 18, fontWeight: 600, color: G.text, letterSpacing: '-.01em',
-            display: 'flex', alignItems: 'center', gap: 1,
-            '&::before': { content: '""', width: 4, height: 20, bgcolor: G.accent, borderRadius: 1, display: 'inline-block' },
-          }}>
-            รายการธุรกรรมทองทั้งหมด
-          </Typography>
-          <Typography sx={{ color: G.textMuted, fontSize: 12.5, mt: 0.5 }}>
+          <PageTitle title="รายการ" accent="ธุรกรรมทองทั้งหมด" />
+          <Typography sx={{ color: G.textMuted, fontSize: 13, mt: 0.75 }}>
             บันทึกธุรกรรมประจำวัน · {filteredData.length} รายการ
           </Typography>
         </Box>
-        <Box sx={{ display: 'flex', gap: 1.5 }}>
+        <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', width: { xs: '100%', sm: 'auto' }, '& > .MuiButton-root': { flex: { xs: '1 1 auto', sm: 'none' }, minHeight: { xs: 40, sm: 'auto' } } }}>
           <Button size="small" startIcon={<Add sx={{ fontSize: 15 }} />}
             onClick={() => navigate('/all-transactions-create')}
             sx={{ color: '#fff', bgcolor: G.accent, borderRadius: '8px',
@@ -251,7 +247,7 @@ export default function AllGoldTransactionsList() {
 
       {/* Table */}
       <Paper sx={{ ...paperSx, mb: 2 }} elevation={0}>
-        <Box sx={{ overflowX: 'auto' }}>
+        <MobileCardTable>
           <Table size="small" sx={{ minWidth: 1400 }}>
             <TableHead>
               <TableRow>
@@ -361,7 +357,7 @@ export default function AllGoldTransactionsList() {
               )}
             </TableBody>
           </Table>
-        </Box>
+        </MobileCardTable>
 
         <Box sx={{ borderTop: `1px solid ${G.border}` }}>
           <TablePagination

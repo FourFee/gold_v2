@@ -10,7 +10,6 @@ import {
   TableCell, TableHead, TableRow, Tabs, Tooltip, Typography,
 } from "@mui/material";
 import { useTheme } from "@mui/material/styles";
-import PendingActionsOutlinedIcon from "@mui/icons-material/PendingActionsOutlined";
 import PrintIcon from "@mui/icons-material/Print";
 import dayjs from "dayjs";
 import utc from "dayjs/plugin/utc";
@@ -19,6 +18,8 @@ import { makeG } from "../utils/dashboardTokens";
 import { fmt, fmtD } from "../utils/numberFormat";
 import { usePrint } from "../components/ReceiptPrint";
 import { itemsText, useBarSizes, type BarItem } from "../components/BarLinesEditor";
+import { PageTitle } from "../components/ui/PageHeader";
+import MobileCardTable from "../components/ui/MobileCardTable";
 
 dayjs.extend(utc);
 
@@ -139,11 +140,8 @@ export default function PendingPickupPage() {
   return (
     <Box sx={{ bgcolor: G.bg, minHeight: "100vh", p: { xs: 1.5, sm: 3, md: 4 } }}>
       <Box sx={{ maxWidth: 1200, mx: "auto" }}>
-        <Stack direction="row" alignItems="center" gap={1} mb={0.5}>
-          <PendingActionsOutlinedIcon sx={{ color: G.accent }} />
-          <Typography sx={{ fontSize: 18, fontWeight: 600, color: G.text }}>ค้างส่งทองลูกค้า</Typography>
-        </Stack>
-        <Typography sx={{ fontSize: 12.5, color: G.textMuted, mb: 2 }}>
+        <PageTitle title="ค้างส่ง" accent="ทองลูกค้า" />
+        <Typography sx={{ fontSize: 13, color: G.textMuted, mt: 0.75, mb: 2.5 }}>
           ลูกค้าจ่ายเงินแล้ว รอรับทองแท่ง · สต๊อกถูกตัดไปตั้งแต่วันจ่ายเงิน
         </Typography>
 
@@ -159,10 +157,11 @@ export default function PendingPickupPage() {
           </Alert>
         )}
 
-        <Paper elevation={0} sx={{ ...paperSx, overflowX: "auto" }}>
+        <Paper elevation={0} sx={{ ...paperSx, overflow: "hidden" }}>
           {loading ? (
             <Box p={4} textAlign="center"><CircularProgress /></Box>
           ) : (
+            <MobileCardTable>
             <Table size="small">
               <TableHead>
                 <TableRow>
@@ -231,6 +230,7 @@ export default function PendingPickupPage() {
                 })}
               </TableBody>
             </Table>
+            </MobileCardTable>
           )}
         </Paper>
       </Box>

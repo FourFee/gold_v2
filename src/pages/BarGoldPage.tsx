@@ -25,6 +25,7 @@ import {
   AML_EXTRA_INITIAL, amlFromCard, amlPayload, amlRefText, buildAmlInput, isOverAmlThreshold,
   openAmlRecordPdf, previewAmlPdf, validateAml, type AmlExtra, type AmlRecord,
 } from "../utils/amlFlow";
+import { PageTitle } from "../components/ui/PageHeader";
 
 const MONO = '"JetBrains Mono", ui-monospace, monospace';
 
@@ -233,14 +234,8 @@ export default function BarGoldPage() {
       }}>
         {/* Header */}
         <Box sx={{ mb: 3, pb: 2.5, borderBottom: `1px solid ${G.border}` }}>
-          <Typography sx={{
-            fontSize: 18, fontWeight: 600, color: G.text, letterSpacing: '-.01em',
-            display: 'flex', alignItems: 'center', gap: 1,
-            '&::before': { content: '""', width: 4, height: 20, bgcolor: G.accent, borderRadius: 1, display: 'inline-block' },
-          }}>
-            ซื้อขายทองแท่ง
-          </Typography>
-          <Typography sx={{ color: G.textMuted, fontSize: 12.5, mt: 0.5, fontFamily: MONO }}>
+          <PageTitle title="ซื้อขาย" accent="ทองแท่ง" />
+          <Typography sx={{ color: G.textMuted, fontSize: 12.5, mt: 0.75, fontFamily: MONO }}>
             {new Date().toLocaleString("th-TH", { dateStyle: 'full', timeStyle: 'short' })}
           </Typography>
         </Box>

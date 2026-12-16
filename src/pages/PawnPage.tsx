@@ -11,6 +11,7 @@ import PrintIcon from "@mui/icons-material/Print";
 import { validateThaiId } from "../utils/validateThaiId";
 import CustomerForm from "../components/CustomerForm";
 import { makeG } from "../utils/dashboardTokens";
+import { PageTitle } from "../components/ui/PageHeader";
 
 const PAWN_INITIAL = {
   firstname: "", lastname: "", idcard: "", address: "", phone: "",
@@ -104,20 +105,32 @@ export default function PawnPage() {
       }}>
         {/* Header */}
         <Box sx={{ mb: 3, pb: 2.5, borderBottom: `1px solid ${G.border}` }}>
-          <Typography sx={{
-            fontSize: 18, fontWeight: 600, color: G.text, letterSpacing: '-.01em',
-            display: 'flex', alignItems: 'center', gap: 1,
-            '&::before': { content: '""', width: 4, height: 20, bgcolor: G.accent, borderRadius: 1, display: 'inline-block' },
-          }}>
-            ฟอร์มจำนำทอง
-          </Typography>
-          <Typography sx={{ color: G.textMuted, fontSize: 12.5, mt: 0.5, fontFamily: MONO }}>
+          <PageTitle title="ฟอร์ม" accent="จำนำทอง" />
+          <Typography sx={{ color: G.textMuted, fontSize: 12.5, mt: 0.75, fontFamily: MONO }}>
             {new Date().toLocaleString("th-TH", { dateStyle: 'full', timeStyle: 'short' })}
           </Typography>
         </Box>
 
         <Grid container spacing={2.5}>
+          {/* ── ข้อมูลลูกค้า ── */}
+          <Grid item xs={12}>
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
+              <Typography sx={{ fontSize: 11, fontWeight: 700, color: G.textFaint, textTransform: 'uppercase', letterSpacing: '.1em', fontFamily: MONO, flexShrink: 0 }}>
+                ข้อมูลลูกค้า
+              </Typography>
+              <Box sx={{ flex: 1, height: '1px', bgcolor: G.border }} />
+            </Box>
+          </Grid>
           <CustomerForm values={form} onChange={handleChange} onReadCard={handleReadCard} onClear={handleClear} />
+          {/* ── รายละเอียดจำนำ ── */}
+          <Grid item xs={12}>
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, mt: 0.5 }}>
+              <Typography sx={{ fontSize: 11, fontWeight: 700, color: G.textFaint, textTransform: 'uppercase', letterSpacing: '.1em', fontFamily: MONO, flexShrink: 0 }}>
+                รายละเอียดจำนำ
+              </Typography>
+              <Box sx={{ flex: 1, height: '1px', bgcolor: G.border }} />
+            </Box>
+          </Grid>
           <Grid item xs={12} sm={6}>
             <TextField fullWidth label="น้ำหนักทอง (กรัม)" name="weight" value={form.weight}
               onChange={handleChange} type="number" inputProps={{ min: 0 }} sx={inputSx} />

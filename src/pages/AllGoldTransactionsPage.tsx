@@ -13,6 +13,7 @@ import { API_BASE } from "../config";
 import { useNotify } from "../hooks/useNotify";
 import { makeG } from "../utils/dashboardTokens";
 import { usePersistedForm } from "../hooks/usePersistedForm";
+import { PageTitle } from "../components/ui/PageHeader";
 
 dayjs.extend(utc);
 
@@ -188,14 +189,8 @@ export default function AllGoldTransactionsPage() {
         boxShadow: '0 1px 0 rgba(27,23,19,.04),0 8px 24px -14px rgba(27,23,19,.14)',
       }}>
         <Box sx={{ mb: 3, pb: 2.5, borderBottom: `1px solid ${G.border}` }}>
-          <Typography sx={{
-            fontSize: 18, fontWeight: 600, color: G.text, letterSpacing: '-.01em',
-            display: 'flex', alignItems: 'center', gap: 1,
-            '&::before': { content: '""', width: 4, height: 20, bgcolor: G.accent, borderRadius: 1, display: 'inline-block' },
-          }}>
-            {editId ? "แก้ไข" : "บันทึก"}รายการธุรกรรมทอง
-          </Typography>
-          <Typography sx={{ color: G.textMuted, fontSize: 12.5, mt: 0.5, fontFamily: MONO }}>
+          <PageTitle title={editId ? "แก้ไข" : "บันทึก"} accent="รายการธุรกรรมทอง" />
+          <Typography sx={{ color: G.textMuted, fontSize: 12.5, mt: 0.75, fontFamily: MONO }}>
             {new Date().toLocaleString("th-TH", { dateStyle: 'full', timeStyle: 'short' })}
           </Typography>
         </Box>

@@ -15,6 +15,8 @@ import { API_BASE } from "../config";
 import { useNotify } from "../hooks/useNotify";
 import { makeG } from "../utils/dashboardTokens";
 import { AuditLogEntry } from "../types";
+import { PageTitle } from "../components/ui/PageHeader";
+import MobileCardTable from "../components/ui/MobileCardTable";
 
 dayjs.extend(utc);
 
@@ -119,14 +121,8 @@ export default function AuditLogPage() {
       {/* Header */}
       <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 2, mb: 3 }}>
         <Box>
-          <Typography sx={{
-            fontSize: 18, fontWeight: 600, color: G.text, letterSpacing: '-.01em',
-            display: 'flex', alignItems: 'center', gap: 1,
-            '&::before': { content: '""', width: 4, height: 20, bgcolor: G.accent, borderRadius: 1, display: 'inline-block' },
-          }}>
-            ประวัติการเปลี่ยนแปลง
-          </Typography>
-          <Typography sx={{ color: G.textMuted, fontSize: 12.5, mt: 0.5 }}>
+          <PageTitle title="ประวัติ" accent="การเปลี่ยนแปลง" />
+          <Typography sx={{ color: G.textMuted, fontSize: 13, mt: 0.75 }}>
             Audit log · {filtered.length} รายการ
           </Typography>
         </Box>
@@ -180,7 +176,7 @@ export default function AuditLogPage() {
 
       {/* Table */}
       <Paper sx={paperSx} elevation={0}>
-        <Box sx={{ overflowX: 'auto' }}>
+        <MobileCardTable>
           <Table>
             <TableHead>
               <TableRow>
@@ -271,7 +267,7 @@ export default function AuditLogPage() {
               ))}
             </TableBody>
           </Table>
-        </Box>
+        </MobileCardTable>
         <Box sx={{ borderTop: `1px solid ${G.border}` }}>
           <TablePagination
             rowsPerPageOptions={[10, 25, 50, 100]}

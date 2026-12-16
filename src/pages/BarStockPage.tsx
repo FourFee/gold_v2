@@ -170,7 +170,10 @@ export default function BarStockPage() {
         fetch(`${API_BASE}/bar-stock/moves${q}`),
       ]);
       if (!sRes.ok || !mRes.ok) throw new Error("โหลดสต๊อกไม่สำเร็จ");
-      setStock(await sRes.json());
+      const sj: StockData = await sRes.json();
+      // เรียงจากแท่งใหญ่ไปเล็ก (10 บาท → 0.3 กรัม)
+      sj.sizes = [...(sj.sizes || [])].sort((x, y) => y.weight_gram - x.weight_gram);
+      setStock(sj);
       setMoves(await mRes.json());
     } catch (e) {
       setToast({ msg: (e as Error).message, sev: "error" });
@@ -250,7 +253,7 @@ export default function BarStockPage() {
       const res = await fetch(`${API_BASE}/bar-stock/sizes`);
       if (!res.ok) throw new Error("โหลดขนาดไม่สำเร็จ");
       const rows: BarSizeInfo[] = await res.json();
-      setLevelsRows(rows);
+      setLevelsRows([...rows].sort((x, y) => y.weight_gram - x.weight_gram));
       const draft: Record<number, LevelDraft> = {};
       rows.forEach((r) => { draft[r.id] = { min: String(r.min_qty), target: String(r.target_qty) }; });
       setLevelsDraft(draft);

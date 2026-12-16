@@ -18,6 +18,8 @@ import { makeG } from "../utils/dashboardTokens";
 import { dateHaystack, buildSearchFilter } from "../utils/listFilter";
 import { PawnRecord } from "../types";
 import PeriodNavigator, { Period, isInPeriod } from "../components/PeriodNavigator";
+import { PageTitle } from "../components/ui/PageHeader";
+import MobileCardTable from "../components/ui/MobileCardTable";
 
 dayjs.extend(utc);
 
@@ -165,7 +167,7 @@ export default function PawnList() {
       <Skeleton width={200} height={40} sx={{ mb: 1 }} />
       <Skeleton width={150} height={20} sx={{ mb: 3 }} />
       <Grid container spacing={2} sx={{ mb: 3 }}>
-        {[0,1].map(i => <Grid item xs={12} md={6} key={i}><Skeleton variant="rectangular" height={110} sx={{ borderRadius: 3 }} /></Grid>)}
+        {[0,1].map(i => <Grid item xs={6} key={i}><Skeleton variant="rectangular" height={110} sx={{ borderRadius: 3 }} /></Grid>)}
       </Grid>
       <Skeleton variant="rectangular" height={56} sx={{ borderRadius: 3, mb: 2 }} />
       <Skeleton variant="rectangular" height={380} sx={{ borderRadius: 3 }} />
@@ -178,18 +180,12 @@ export default function PawnList() {
       {/* Header */}
       <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 2, mb: 3 }}>
         <Box>
-          <Typography sx={{
-            fontSize: 18, fontWeight: 600, color: G.text, letterSpacing: '-.01em',
-            display: 'flex', alignItems: 'center', gap: 1,
-            '&::before': { content: '""', width: 4, height: 20, bgcolor: G.accent, borderRadius: 1, display: 'inline-block' },
-          }}>
-            รายการจำนำทอง
-          </Typography>
-          <Typography sx={{ color: G.textMuted, fontSize: 12.5, mt: 0.5 }}>
+          <PageTitle title="รายการ" accent="จำนำทอง" />
+          <Typography sx={{ color: G.textMuted, fontSize: 13, mt: 0.75 }}>
             จัดการธุรกรรมจำนำทองทั้งหมด · {filteredData.length} รายการ
           </Typography>
         </Box>
-        <Box sx={{ display: 'flex', gap: 1.5 }}>
+        <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', width: { xs: '100%', sm: 'auto' }, '& > .MuiButton-root': { flex: { xs: '1 1 auto', sm: 'none' }, minHeight: { xs: 40, sm: 'auto' } } }}>
           <Button size="small" startIcon={<Add sx={{ fontSize: 15 }} />}
             onClick={() => navigate('/pawn')}
             sx={{ color: '#fff', bgcolor: G.accent, borderRadius: '8px',
@@ -212,11 +208,11 @@ export default function PawnList() {
           { label: 'น้ำหนักรวม', value: totals.totalWeight.toFixed(2), unit: 'กรัม', color: G.brass },
           { label: 'จำนวนเงินรวม', value: `฿${totals.totalAmount.toLocaleString('th-TH', { minimumFractionDigits: 2 })}`, unit: 'บาท', color: G.accent },
         ].map(c => (
-          <Grid item xs={12} md={6} key={c.label}>
+          <Grid item xs={6} key={c.label}>
             <Paper sx={paperSx} elevation={0}>
-              <Box sx={{ p: 2.5 }}>
+              <Box sx={{ p: { xs: 1.75, sm: 2.5 } }}>
                 <Typography sx={{ fontSize: 11, fontWeight: 700, color: G.textMuted, textTransform: 'uppercase', letterSpacing: '.1em', mb: 1.25 }}>{c.label}</Typography>
-                <Typography sx={{ fontFamily: MONO, fontSize: { xs: 20, md: 26 }, fontWeight: 600, color: c.color, letterSpacing: '-.015em', lineHeight: 1 }}>{c.value}</Typography>
+                <Typography sx={{ fontFamily: MONO, fontSize: { xs: 17, sm: 20, md: 26 }, fontWeight: 600, color: c.color, letterSpacing: '-.015em', lineHeight: 1 }}>{c.value}</Typography>
                 <Typography sx={{ fontSize: 11.5, color: G.textMuted, mt: 0.75 }}>{c.unit}</Typography>
               </Box>
             </Paper>
@@ -256,7 +252,7 @@ export default function PawnList() {
 
       {/* Table */}
       <Paper sx={{ ...paperSx, mb: 2 }} elevation={0}>
-        <Box sx={{ overflowX: 'auto' }}>
+        <MobileCardTable>
           <Table sx={{ minWidth: { xs: 560, md: 950 } }}>
             <TableHead>
               <TableRow>
@@ -409,7 +405,7 @@ export default function PawnList() {
               )}
             </TableBody>
           </Table>
-        </Box>
+        </MobileCardTable>
         <Box sx={{ borderTop: `1px solid ${G.border}` }}>
           <TablePagination
             rowsPerPageOptions={[5, 10, 25]}
